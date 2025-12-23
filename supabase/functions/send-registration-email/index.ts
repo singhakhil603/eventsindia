@@ -108,7 +108,10 @@ serve(async (req: Request): Promise<Response> => {
     } = data;
     
     // Build ticket URL
-    const appUrl = Deno.env.get("APP_URL") || "https://vxtyvihwlvjhhfgvbzog.lovableproject.com";
+    const origin = req.headers.get("origin");
+    const appUrl = origin && origin.startsWith("http")
+      ? origin
+      : (Deno.env.get("APP_URL") || "https://vxtyvihwlvjhhfgvbzog.lovableproject.com");
     const ticketUrl = `${appUrl}/events/${eventId}/register`;
 
     // Check rate limit
@@ -231,7 +234,7 @@ serve(async (req: Request): Promise<Response> => {
     `;
 
     console.log("[EMAIL] Attempting to send email to:", userEmail);
-    
+
     const emailResponse = await resend.emails.send({
       from: "EventHub India <onboarding@resend.dev>",
       to: [userEmail],
@@ -240,30 +243,47 @@ serve(async (req: Request): Promise<Response> => {
     });
 
     console.log("[EMAIL] Resend API response:", JSON.stringify(emailResponse));
-    
+
+    // Email is best-effort: do not fail the whole flow if provider rejects (e.g. Resend test mode)
     if (emailResponse.error) {
       console.error("[EMAIL] Resend error:", emailResponse.error);
       return new Response(
-        JSON.stringify({ error: "Email delivery failed" }),
-        { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } }
+        JSON.stringify({
+          success: true,
+          delivered: false,
+          ticketUrl,
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json", ...corsHeaders },
+        }
       );
     }
 
     console.log("[EMAIL] Email sent successfully, id:", emailResponse.data?.id);
 
-    return new Response(JSON.stringify({ success: true }), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        ...corsHeaders,
-      },
-    });
-  } catch (error: any) {
-    console.error("[EMAIL] Error in send-registration-email function");
     return new Response(
-      JSON.stringify({ error: "Unable to send email" }),
+      JSON.stringify({
+        success: true,
+        delivered: true,
+        emailId: emailResponse.data?.id ?? null,
+        ticketUrl,
+      }),
       {
-        status: 500,
+        status: 200,
+        headers: { "Content-Type": "application/json", ...corsHeaders },
+      }
+    );
+  } catch (error: any) {
+    console.error("[EMAIL] Error in send-registration-email function", error);
+    // Best-effort: do not fail the calling client.
+    return new Response(
+      JSON.stringify({
+        success: true,
+        delivered: false,
+      }),
+      {
+        status: 200,
         headers: { "Content-Type": "application/json", ...corsHeaders },
       }
     );
