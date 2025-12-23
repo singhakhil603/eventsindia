@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { 
   Calendar, 
@@ -9,7 +10,8 @@ import {
   IndianRupee,
   ExternalLink,
   CalendarPlus,
-  ChevronLeft
+  ChevronLeft,
+  Loader2
 } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -19,13 +21,121 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import Layout from "@/components/layout/Layout";
-import { mockEvents } from "@/data/mockEvents";
+import { supabase } from "@/integrations/supabase/client";
+
+interface EventData {
+  id: string;
+  title: string;
+  description: string | null;
+  banner_url: string | null;
+  start_date: string;
+  end_date: string | null;
+  location: string | null;
+  location_type: string;
+  category: string | null;
+  host_id: string;
+}
+
+interface TicketData {
+  id: string;
+  name: string;
+  price: number;
+  description: string | null;
+  ticket_type: string;
+}
+
+interface HostProfile {
+  name: string | null;
+  avatar_url: string | null;
+}
 
 const EventDetails = () => {
   const { id } = useParams();
   const { toast } = useToast();
   
-  const event = mockEvents.find((e) => e.id === id);
+  const [event, setEvent] = useState<EventData | null>(null);
+  const [tickets, setTickets] = useState<TicketData[]>([]);
+  const [host, setHost] = useState<HostProfile | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [registrationCount, setRegistrationCount] = useState(0);
+
+  useEffect(() => {
+    const fetchEventData = async () => {
+      if (!id) return;
+      
+      setIsLoading(true);
+      
+      // Fetch event
+      const { data: eventData, error: eventError } = await supabase
+        .from("events")
+        .select("id, title, description, banner_url, start_date, end_date, location, location_type, category, host_id")
+        .eq("id", id)
+        .maybeSingle();
+      
+      if (eventError || !eventData) {
+        console.error("Error fetching event:", eventError);
+        setIsLoading(false);
+        return;
+      }
+      
+      setEvent(eventData);
+      
+      // Fetch tickets
+      const { data: ticketsData } = await supabase
+        .from("tickets")
+        .select("id, name, price, description, ticket_type")
+        .eq("event_id", id);
+      
+      setTickets(ticketsData || []);
+      
+      // Fetch host profile
+      const { data: hostData } = await supabase
+        .from("profiles")
+        .select("name, avatar_url")
+        .eq("id", eventData.host_id)
+        .maybeSingle();
+      
+      setHost(hostData);
+      
+      // Get registration count
+      const { count } = await supabase
+        .from("registrations")
+        .select("*", { count: "exact", head: true })
+        .eq("event_id", id)
+        .eq("payment_status", "completed");
+      
+      setRegistrationCount(count || 0);
+      
+      setIsLoading(false);
+    };
+    
+    fetchEventData();
+  }, [id]);
+
+  const handleShare = () => {
+    navigator.clipboard.writeText(window.location.href);
+    toast({
+      title: "Link copied!",
+      description: "Event link has been copied to your clipboard.",
+    });
+  };
+
+  const handleAddToCalendar = () => {
+    toast({
+      title: "Added to calendar",
+      description: "Event has been added to your calendar.",
+    });
+  };
+
+  if (isLoading) {
+    return (
+      <Layout>
+        <div className="container flex items-center justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      </Layout>
+    );
+  }
 
   if (!event) {
     return (
@@ -43,32 +153,15 @@ const EventDetails = () => {
     );
   }
 
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast({
-      title: "Link copied!",
-      description: "Event link has been copied to your clipboard.",
-    });
-  };
-
-  const handleAddToCalendar = () => {
-    toast({
-      title: "Added to calendar",
-      description: "Event has been added to your calendar.",
-    });
-  };
-
-  const tickets = [
-    { id: "1", name: "General Admission", price: event.price, description: "Standard entry to the event" },
-    { id: "2", name: "VIP Access", price: event.price * 2, description: "Premium seating, meet & greet, exclusive merchandise" },
-  ];
+  const isFree = tickets.length === 0 || tickets.every(t => t.ticket_type === "free" || t.price === 0);
+  const lowestPrice = tickets.length > 0 ? Math.min(...tickets.map(t => t.price)) : 0;
 
   return (
     <Layout>
       {/* Hero Banner */}
       <div className="relative h-[300px] md:h-[400px]">
         <img
-          src={event.bannerUrl}
+          src={event.banner_url || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&q=80"}
           alt={event.title}
           className="h-full w-full object-cover"
         />
@@ -91,15 +184,15 @@ const EventDetails = () => {
             <Card className="mb-6">
               <CardContent className="p-6">
                 <div className="mb-4 flex flex-wrap gap-2">
-                  <Badge variant="secondary">{event.category}</Badge>
-                  <Badge variant={event.locationType === "virtual" ? "outline" : "secondary"}>
-                    {event.locationType === "virtual"
+                  <Badge variant="secondary">{event.category || "General"}</Badge>
+                  <Badge variant={event.location_type === "virtual" ? "outline" : "secondary"}>
+                    {event.location_type === "virtual"
                       ? "Online Event"
-                      : event.locationType === "hybrid"
+                      : event.location_type === "hybrid"
                       ? "Hybrid"
                       : "In-Person"}
                   </Badge>
-                  {event.isFree && (
+                  {isFree && (
                     <Badge className="bg-accent text-accent-foreground">Free</Badge>
                   )}
                 </div>
@@ -111,18 +204,18 @@ const EventDetails = () => {
                 <div className="mb-6 flex flex-wrap items-center gap-4 text-muted-foreground">
                   <div className="flex items-center gap-2">
                     <Calendar className="h-5 w-5 text-primary" />
-                    <span>{format(event.startDate, "EEEE, MMMM d, yyyy")}</span>
+                    <span>{format(new Date(event.start_date), "EEEE, MMMM d, yyyy")}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="h-5 w-5 text-primary" />
-                    <span>{format(event.startDate, "h:mm a")}</span>
+                    <span>{format(new Date(event.start_date), "h:mm a")}</span>
                   </div>
                 </div>
 
                 <div className="mb-6 flex items-center gap-2 text-muted-foreground">
                   <MapPin className="h-5 w-5 text-primary" />
-                  <span>{event.location}</span>
-                  {event.locationType !== "virtual" && (
+                  <span>{event.location || "Location TBA"}</span>
+                  {event.location_type !== "virtual" && event.location && (
                     <Button variant="link" size="sm" className="h-auto p-0 text-primary">
                       <ExternalLink className="mr-1 h-3 w-3" />
                       View Map
@@ -154,17 +247,7 @@ const EventDetails = () => {
               </CardHeader>
               <CardContent>
                 <p className="whitespace-pre-wrap text-muted-foreground">
-                  {event.description}
-                  {"\n\n"}
-                  Join us for an incredible experience that you won't want to miss. This event brings together the best in the industry for a day of learning, networking, and entertainment.
-                  {"\n\n"}
-                  What to expect:
-                  {"\n"}• Amazing performances and presentations
-                  {"\n"}• Networking opportunities with industry leaders
-                  {"\n"}• Exclusive merchandise and giveaways
-                  {"\n"}• Food and beverages available on-site
-                  {"\n\n"}
-                  Don't miss out on this extraordinary event. Get your tickets now!
+                  {event.description || "No description available."}
                 </p>
               </CardContent>
             </Card>
@@ -177,17 +260,14 @@ const EventDetails = () => {
               <CardContent>
                 <div className="flex items-center gap-4">
                   <Avatar className="h-16 w-16">
-                    <AvatarImage src="https://api.dicebear.com/7.x/initials/svg?seed=EH" />
-                    <AvatarFallback>EH</AvatarFallback>
+                    <AvatarImage src={host?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${host?.name || "EH"}`} />
+                    <AvatarFallback>{(host?.name || "EH").slice(0, 2).toUpperCase()}</AvatarFallback>
                   </Avatar>
                   <div>
-                    <h4 className="font-semibold text-foreground">EventHub Productions</h4>
+                    <h4 className="font-semibold text-foreground">{host?.name || "Event Organizer"}</h4>
                     <p className="text-sm text-muted-foreground">
-                      Premium event organizer with 100+ successful events
+                      Event Host
                     </p>
-                    <Button variant="link" size="sm" className="h-auto p-0 text-primary">
-                      View Profile
-                    </Button>
                   </div>
                 </div>
               </CardContent>
@@ -202,12 +282,12 @@ const EventDetails = () => {
                   <span>Tickets</span>
                   <div className="flex items-center gap-1 text-sm font-normal text-muted-foreground">
                     <Users className="h-4 w-4" />
-                    <span>{event.attendeeCount} attending</span>
+                    <span>{registrationCount} attending</span>
                   </div>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {event.isFree ? (
+                {tickets.length === 0 || isFree ? (
                   <div className="rounded-lg border border-accent bg-accent/50 p-4">
                     <div className="flex items-center justify-between">
                       <div>
@@ -239,7 +319,7 @@ const EventDetails = () => {
 
                 <Button size="lg" className="w-full" asChild>
                   <Link to={`/events/${id}/register`}>
-                    {event.isFree ? "Register Now" : "Get Tickets"}
+                    {isFree ? "Register Now" : "Get Tickets"}
                   </Link>
                 </Button>
 

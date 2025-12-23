@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import Layout from "@/components/layout/Layout";
-import { categories } from "@/data/mockEvents";
+import { categories } from "@/lib/categories";
 import { useToast } from "@/hooks/use-toast";
 
 const steps = [

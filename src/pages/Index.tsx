@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,12 +18,14 @@ import {
   Heart,
   Palette,
   Trophy,
-  GraduationCap
+  GraduationCap,
+  Loader2
 } from "lucide-react";
 import Layout from "@/components/layout/Layout";
 import EventCard from "@/components/events/EventCard";
 import CategoryCard from "@/components/events/CategoryCard";
-import { mockEvents, categories } from "@/data/mockEvents";
+import { categories } from "@/lib/categories";
+import { supabase } from "@/integrations/supabase/client";
 import heroImage from "@/assets/hero-events.jpg";
 
 const iconMap: Record<string, typeof Music> = {
@@ -47,8 +50,65 @@ const colorMap: Record<string, string> = {
   education: "hsl(180, 60%, 45%)",
 };
 
+interface FeaturedEvent {
+  id: string;
+  title: string;
+  description: string | null;
+  banner_url: string | null;
+  start_date: string;
+  location: string | null;
+  location_type: string;
+  category: string | null;
+}
+
 const Index = () => {
-  const featuredEvents = mockEvents.slice(0, 4);
+  const [featuredEvents, setFeaturedEvents] = useState<FeaturedEvent[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [ticketPrices, setTicketPrices] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const fetchFeaturedEvents = async () => {
+      setIsLoading(true);
+      
+      const { data: eventsData, error } = await supabase
+        .from("events")
+        .select("id, title, description, banner_url, start_date, location, location_type, category")
+        .eq("status", "published")
+        .order("start_date", { ascending: true })
+        .limit(4);
+      
+      if (error) {
+        console.error("Error fetching events:", error);
+        setIsLoading(false);
+        return;
+      }
+      
+      setFeaturedEvents(eventsData || []);
+      
+      // Fetch ticket prices
+      if (eventsData && eventsData.length > 0) {
+        const eventIds = eventsData.map(e => e.id);
+        const { data: ticketsData } = await supabase
+          .from("tickets")
+          .select("event_id, price")
+          .in("event_id", eventIds);
+        
+        if (ticketsData) {
+          const priceMap: Record<string, number> = {};
+          ticketsData.forEach(ticket => {
+            if (!priceMap[ticket.event_id] || ticket.price < priceMap[ticket.event_id]) {
+              priceMap[ticket.event_id] = ticket.price;
+            }
+          });
+          setTicketPrices(priceMap);
+        }
+      }
+      
+      setIsLoading(false);
+    };
+    
+    fetchFeaturedEvents();
+  }, []);
 
   return (
     <Layout>
@@ -125,11 +185,40 @@ const Index = () => {
             </Button>
           </div>
           
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {featuredEvents.map((event) => (
-              <EventCard key={event.id} {...event} />
-            ))}
-          </div>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+          ) : featuredEvents.length > 0 ? (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {featuredEvents.map((event) => {
+                const price = ticketPrices[event.id] || 0;
+                const isFree = price === 0;
+                return (
+                  <EventCard
+                    key={event.id}
+                    id={event.id}
+                    title={event.title}
+                    description={event.description || ""}
+                    bannerUrl={event.banner_url || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&q=80"}
+                    startDate={new Date(event.start_date)}
+                    location={event.location || "TBA"}
+                    locationType={event.location_type as "physical" | "virtual" | "hybrid"}
+                    category={event.category || "General"}
+                    price={price}
+                    isFree={isFree}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-12 text-center">
+              <p className="text-muted-foreground">No events published yet. Be the first to create one!</p>
+              <Button asChild className="mt-4">
+                <Link to="/create-event">Create Event</Link>
+              </Button>
+            </div>
+          )}
           
           <div className="mt-8 text-center sm:hidden">
             <Button variant="outline" asChild>
