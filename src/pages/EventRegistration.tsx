@@ -230,34 +230,26 @@ const EventRegistration = () => {
     setIsLoading(true);
     
     try {
-      // Get user profile
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("user_id", user.id)
-        .single();
-      
-      if (profileError || !profile) {
-        throw new Error("Profile not found");
+      // Use edge function for secure server-side QR code generation
+      const { data, error } = await supabase.functions.invoke("register-free-event", {
+        body: {
+          eventId: id,
+          ticketId: selectedTicket || null,
+        },
+      });
+
+      if (error) throw error;
+      if (!data || !data.success) {
+        throw new Error(data?.error || "Registration failed");
       }
 
-      // Generate QR code
-      const qrCode = `EVT-${id}-${Date.now()}-${Math.random().toString(36).substring(7)}`;
-      
-      // Create registration
-      const { data: reg, error: regError } = await supabase
-        .from("registrations")
-        .insert({
-          event_id: id,
-          user_id: profile.id,
-          qr_code: qrCode,
-          payment_status: "completed",
-          ticket_id: null,
-        })
-        .select("id, qr_code, event_id, ticket_id, payment_status")
-        .single();
-      
-      if (regError) throw regError;
+      const reg: RegistrationData = {
+        id: data.registrationId,
+        qr_code: data.qrCode,
+        event_id: data.eventId,
+        ticket_id: data.ticketId,
+        payment_status: "completed",
+      };
       
       setRegistration(reg);
       
