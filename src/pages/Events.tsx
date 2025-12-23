@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Search, Filter, X, MapPin, Calendar as CalendarIcon } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Search, Filter, X, MapPin, Calendar as CalendarIcon, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,20 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import Layout from "@/components/layout/Layout";
 import EventCard from "@/components/events/EventCard";
-import { mockEvents, categories } from "@/data/mockEvents";
+import { categories } from "@/lib/categories";
+import { supabase } from "@/integrations/supabase/client";
+
+interface EventWithTickets {
+  id: string;
+  title: string;
+  description: string | null;
+  banner_url: string | null;
+  start_date: string;
+  location: string | null;
+  location_type: string;
+  category: string | null;
+  status: string;
+}
 
 const Events = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -28,19 +41,66 @@ const Events = () => {
   const [selectedLocation, setSelectedLocation] = useState<string>("all");
   const [showFreeOnly, setShowFreeOnly] = useState(false);
   const [selectedType, setSelectedType] = useState<string>("all");
+  const [events, setEvents] = useState<EventWithTickets[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [ticketPrices, setTicketPrices] = useState<Record<string, number>>({});
 
   const locations = ["Mumbai", "Delhi NCR", "Bangalore", "Goa", "Online"];
 
-  const filteredEvents = mockEvents.filter((event) => {
+  useEffect(() => {
+    const fetchEvents = async () => {
+      setIsLoading(true);
+      
+      const { data: eventsData, error } = await supabase
+        .from("events")
+        .select("id, title, description, banner_url, start_date, location, location_type, category, status")
+        .eq("status", "published")
+        .order("start_date", { ascending: true });
+      
+      if (error) {
+        console.error("Error fetching events:", error);
+        setIsLoading(false);
+        return;
+      }
+      
+      setEvents(eventsData || []);
+      
+      // Fetch ticket prices for each event
+      if (eventsData && eventsData.length > 0) {
+        const eventIds = eventsData.map(e => e.id);
+        const { data: ticketsData } = await supabase
+          .from("tickets")
+          .select("event_id, price, ticket_type")
+          .in("event_id", eventIds);
+        
+        if (ticketsData) {
+          const priceMap: Record<string, number> = {};
+          ticketsData.forEach(ticket => {
+            if (!priceMap[ticket.event_id] || ticket.price < priceMap[ticket.event_id]) {
+              priceMap[ticket.event_id] = ticket.price;
+            }
+          });
+          setTicketPrices(priceMap);
+        }
+      }
+      
+      setIsLoading(false);
+    };
+    
+    fetchEvents();
+  }, []);
+
+  const filteredEvents = events.filter((event) => {
     const matchesSearch = event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.description.toLowerCase().includes(searchQuery.toLowerCase());
+      (event.description || "").toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = selectedCategory === "all" || 
-      event.category.toLowerCase() === selectedCategory.toLowerCase();
-    const matchesFree = !showFreeOnly || event.isFree;
-    const matchesType = selectedType === "all" || event.locationType === selectedType;
+      (event.category || "").toLowerCase() === selectedCategory.toLowerCase();
+    const isFree = !ticketPrices[event.id] || ticketPrices[event.id] === 0;
+    const matchesFree = !showFreeOnly || isFree;
+    const matchesType = selectedType === "all" || event.location_type === selectedType;
     const matchesLocation = selectedLocation === "all" || 
-      event.location.toLowerCase().includes(selectedLocation.toLowerCase()) ||
-      (selectedLocation === "Online" && event.locationType === "virtual");
+      (event.location || "").toLowerCase().includes(selectedLocation.toLowerCase()) ||
+      (selectedLocation === "Online" && event.location_type === "virtual");
     
     return matchesSearch && matchesCategory && matchesFree && matchesType && matchesLocation;
   });
@@ -294,21 +354,43 @@ const Events = () => {
           </p>
         </div>
 
-        {/* Events Grid */}
-        {filteredEvents.length > 0 ? (
+        {/* Loading State */}
+        {isLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </div>
+        ) : filteredEvents.length > 0 ? (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredEvents.map((event) => (
-              <EventCard key={event.id} {...event} />
-            ))}
+            {filteredEvents.map((event) => {
+              const price = ticketPrices[event.id] || 0;
+              const isFree = price === 0;
+              return (
+                <EventCard
+                  key={event.id}
+                  id={event.id}
+                  title={event.title}
+                  description={event.description || ""}
+                  bannerUrl={event.banner_url || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&q=80"}
+                  startDate={new Date(event.start_date)}
+                  location={event.location || "TBA"}
+                  locationType={event.location_type as "physical" | "virtual" | "hybrid"}
+                  category={event.category || "General"}
+                  price={price}
+                  isFree={isFree}
+                />
+              );
+            })}
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <CalendarIcon className="mb-4 h-16 w-16 text-muted-foreground/50" />
             <h3 className="mb-2 text-lg font-semibold text-foreground">No events found</h3>
             <p className="mb-4 text-muted-foreground">
-              Try adjusting your filters or search query
+              {events.length === 0 ? "No events have been published yet." : "Try adjusting your filters or search query"}
             </p>
-            <Button onClick={clearFilters}>Clear All Filters</Button>
+            {hasActiveFilters && (
+              <Button onClick={clearFilters}>Clear All Filters</Button>
+            )}
           </div>
         )}
       </div>
