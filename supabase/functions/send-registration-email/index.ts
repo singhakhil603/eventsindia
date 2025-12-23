@@ -236,7 +236,7 @@ serve(async (req: Request): Promise<Response> => {
     console.log("[EMAIL] Attempting to send email to:", userEmail);
 
     const emailResponse = await resend.emails.send({
-      from: "EventHub India <onboarding@resend.dev>",
+      from: "Togedr <events@togedr.in>",
       to: [userEmail],
       subject: `🎟️ Your ticket for ${safeEventTitle}`,
       html: emailHtml,
