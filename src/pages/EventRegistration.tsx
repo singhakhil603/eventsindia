@@ -600,30 +600,51 @@ const EventRegistration = () => {
                           onValueChange={setSelectedTicket}
                           className="space-y-3"
                         >
-                          {tickets.map((ticket) => (
-                            <div
-                              key={ticket.id}
-                              className={`relative flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors ${
-                                selectedTicket === ticket.id
-                                  ? "border-primary bg-primary/5"
-                                  : "border-border hover:border-primary/50"
-                              }`}
-                            >
-                              <RadioGroupItem value={ticket.id} id={ticket.id} className="mt-1" />
-                              <Label htmlFor={ticket.id} className="flex-1 cursor-pointer">
-                                <div className="flex items-center justify-between">
-                                  <span className="font-medium text-foreground">{ticket.name}</span>
-                                  <span className="flex items-center font-semibold text-primary">
-                                    <IndianRupee className="h-4 w-4" />
-                                    {ticket.price.toLocaleString()}
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                  {ticket.description}
-                                </p>
-                              </Label>
-                            </div>
-                          ))}
+                          {tickets.map((ticket) => {
+                            const remainingSeats = ticket.quantity !== null 
+                              ? ticket.quantity - ticket.sold_count 
+                              : null;
+                            const isSoldOut = remainingSeats !== null && remainingSeats <= 0;
+                            
+                            return (
+                              <div
+                                key={ticket.id}
+                                className={`relative flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors ${
+                                  isSoldOut
+                                    ? "border-border bg-muted/30 opacity-60 cursor-not-allowed"
+                                    : selectedTicket === ticket.id
+                                    ? "border-primary bg-primary/5"
+                                    : "border-border hover:border-primary/50"
+                                }`}
+                              >
+                                <RadioGroupItem 
+                                  value={ticket.id} 
+                                  id={ticket.id} 
+                                  className="mt-1" 
+                                  disabled={isSoldOut}
+                                />
+                                <Label htmlFor={ticket.id} className={`flex-1 ${isSoldOut ? "cursor-not-allowed" : "cursor-pointer"}`}>
+                                  <div className="flex items-center justify-between">
+                                    <span className="font-medium text-foreground">{ticket.name}</span>
+                                    <span className="flex items-center font-semibold text-primary">
+                                      <IndianRupee className="h-4 w-4" />
+                                      {ticket.price.toLocaleString()}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-sm text-muted-foreground">
+                                    {ticket.description}
+                                  </p>
+                                  {remainingSeats !== null && (
+                                    <p className={`mt-1 text-xs ${isSoldOut ? "text-destructive" : remainingSeats < 10 ? "text-amber-600" : "text-muted-foreground"}`}>
+                                      {isSoldOut 
+                                        ? "Sold out" 
+                                        : `${remainingSeats} seat${remainingSeats === 1 ? "" : "s"} remaining`}
+                                    </p>
+                                  )}
+                                </Label>
+                              </div>
+                            );
+                          })}
                         </RadioGroup>
                       </div>
                     )}
