@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Calendar,
   MapPin,
@@ -13,6 +13,7 @@ import {
   Building,
   Repeat,
   IndianRupee,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import Layout from "@/components/layout/Layout";
 import { categories } from "@/lib/categories";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
+
+type EventType = Database["public"]["Enums"]["event_type"];
+type LocationType = Database["public"]["Enums"]["location_type"];
+type EventStatus = Database["public"]["Enums"]["event_status"];
+type TicketType = Database["public"]["Enums"]["ticket_type"];
 
 const steps = [
   { id: 1, title: "Basic Info", icon: Calendar },
@@ -39,24 +48,39 @@ const steps = [
   { id: 4, title: "Media", icon: Image },
 ];
 
+interface FormErrors {
+  title?: string;
+  description?: string;
+  category?: string;
+  location?: string;
+  startDate?: string;
+  startTime?: string;
+  ticketPrice?: string;
+}
+
 const CreateEvent = () => {
   const [currentStep, setCurrentStep] = useState(1);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [publishImmediately, setPublishImmediately] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>({});
   const { toast } = useToast();
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
   // Form state
   const [formData, setFormData] = useState({
     title: "",
     description: "",
     category: "",
-    eventType: "single",
-    locationType: "physical",
+    eventType: "single" as EventType,
+    locationType: "physical" as LocationType,
     location: "",
     meetingLink: "",
     startDate: "",
     startTime: "",
     endDate: "",
     endTime: "",
-    ticketType: "free",
+    ticketType: "free" as TicketType,
     ticketPrice: "",
     ticketQuantity: "",
     bannerPreview: "",
@@ -64,11 +88,61 @@ const CreateEvent = () => {
 
   const updateFormData = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    // Clear error when user starts typing
+    if (errors[field as keyof FormErrors]) {
+      setErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
+  };
+
+  const validateStep = (step: number): boolean => {
+    const newErrors: FormErrors = {};
+
+    if (step === 1) {
+      if (!formData.title.trim()) {
+        newErrors.title = "Event title is required";
+      } else if (formData.title.trim().length < 3) {
+        newErrors.title = "Title must be at least 3 characters";
+      }
+      if (!formData.description.trim()) {
+        newErrors.description = "Description is required";
+      } else if (formData.description.trim().length < 10) {
+        newErrors.description = "Description must be at least 10 characters";
+      }
+      if (!formData.category) {
+        newErrors.category = "Please select a category";
+      }
+    }
+
+    if (step === 2) {
+      if ((formData.locationType === "physical" || formData.locationType === "hybrid") && !formData.location.trim()) {
+        newErrors.location = "Venue address is required for in-person events";
+      }
+      if (!formData.startDate) {
+        newErrors.startDate = "Start date is required";
+      }
+      if (!formData.startTime) {
+        newErrors.startTime = "Start time is required";
+      }
+    }
+
+    if (step === 3) {
+      if (formData.ticketType === "paid") {
+        const price = parseFloat(formData.ticketPrice);
+        if (!formData.ticketPrice || isNaN(price) || price <= 0) {
+          newErrors.ticketPrice = "Please enter a valid ticket price";
+        }
+      }
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
   };
 
   const nextStep = () => {
-    if (currentStep < steps.length) {
-      setCurrentStep(currentStep + 1);
+    if (validateStep(currentStep)) {
+      if (currentStep < steps.length) {
+        setCurrentStep(currentStep + 1);
+      }
     }
   };
 
@@ -78,11 +152,97 @@ const CreateEvent = () => {
     }
   };
 
-  const handleSubmit = () => {
-    toast({
-      title: "Event Creation",
-      description: "Connect to Supabase to enable event creation and storage.",
-    });
+  const handleSubmit = async () => {
+    if (!validateStep(currentStep)) return;
+
+    if (!user) {
+      toast({
+        title: "Authentication Required",
+        description: "Please sign in to create an event.",
+        variant: "destructive",
+      });
+      navigate("/auth/login");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      // Get the user's profile ID
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("user_id", user.id)
+        .single();
+
+      if (profileError || !profile) {
+        throw new Error("Could not find your profile. Please try logging in again.");
+      }
+
+      // Combine date and time
+      const startDateTime = new Date(`${formData.startDate}T${formData.startTime}`).toISOString();
+      const endDateTime = formData.endDate && formData.endTime 
+        ? new Date(`${formData.endDate}T${formData.endTime}`).toISOString() 
+        : null;
+
+      // Create the event
+      const { data: event, error: eventError } = await supabase
+        .from("events")
+        .insert({
+          title: formData.title.trim(),
+          description: formData.description.trim(),
+          category: formData.category,
+          event_type: formData.eventType,
+          location_type: formData.locationType,
+          location: formData.location.trim() || null,
+          meeting_link: formData.meetingLink.trim() || null,
+          start_date: startDateTime,
+          end_date: endDateTime,
+          host_id: profile.id,
+          status: publishImmediately ? "published" as EventStatus : "draft" as EventStatus,
+        })
+        .select()
+        .single();
+
+      if (eventError) throw eventError;
+
+      // Create the ticket
+      const ticketPrice = formData.ticketType === "paid" ? parseFloat(formData.ticketPrice) : 0;
+      const ticketQuantity = formData.ticketQuantity ? parseInt(formData.ticketQuantity) : null;
+
+      const { error: ticketError } = await supabase
+        .from("tickets")
+        .insert({
+          event_id: event.id,
+          name: formData.ticketType === "free" ? "Free Admission" : "General Admission",
+          ticket_type: formData.ticketType,
+          price: ticketPrice,
+          quantity: ticketQuantity,
+          description: formData.ticketType === "free" 
+            ? "Free entry to the event" 
+            : `Paid ticket - ₹${ticketPrice}`,
+        });
+
+      if (ticketError) throw ticketError;
+
+      toast({
+        title: "Event Created!",
+        description: publishImmediately 
+          ? "Your event has been published successfully." 
+          : "Your event has been saved as a draft.",
+      });
+
+      navigate(`/events/${event.id}`);
+    } catch (error: any) {
+      console.error("Error creating event:", error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to create event. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -154,8 +314,11 @@ const CreateEvent = () => {
                     placeholder="Give your event a catchy title"
                     value={formData.title}
                     onChange={(e) => updateFormData("title", e.target.value)}
-                    required
+                    className={errors.title ? "border-destructive" : ""}
                   />
+                  {errors.title && (
+                    <p className="text-sm text-destructive">{errors.title}</p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -166,8 +329,11 @@ const CreateEvent = () => {
                     rows={5}
                     value={formData.description}
                     onChange={(e) => updateFormData("description", e.target.value)}
-                    required
+                    className={errors.description ? "border-destructive" : ""}
                   />
+                  {errors.description && (
+                    <p className="text-sm text-destructive">{errors.description}</p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -176,7 +342,7 @@ const CreateEvent = () => {
                     value={formData.category}
                     onValueChange={(value) => updateFormData("category", value)}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className={errors.category ? "border-destructive" : ""}>
                       <SelectValue placeholder="Select a category" />
                     </SelectTrigger>
                     <SelectContent>
@@ -187,6 +353,9 @@ const CreateEvent = () => {
                       ))}
                     </SelectContent>
                   </Select>
+                  {errors.category && (
+                    <p className="text-sm text-destructive">{errors.category}</p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -294,7 +463,11 @@ const CreateEvent = () => {
                       placeholder="Enter the venue address"
                       value={formData.location}
                       onChange={(e) => updateFormData("location", e.target.value)}
+                      className={errors.location ? "border-destructive" : ""}
                     />
+                    {errors.location && (
+                      <p className="text-sm text-destructive">{errors.location}</p>
+                    )}
                   </div>
                 )}
 
@@ -318,7 +491,11 @@ const CreateEvent = () => {
                       type="date"
                       value={formData.startDate}
                       onChange={(e) => updateFormData("startDate", e.target.value)}
+                      className={errors.startDate ? "border-destructive" : ""}
                     />
+                    {errors.startDate && (
+                      <p className="text-sm text-destructive">{errors.startDate}</p>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="startTime">Start Time *</Label>
@@ -327,7 +504,11 @@ const CreateEvent = () => {
                       type="time"
                       value={formData.startTime}
                       onChange={(e) => updateFormData("startTime", e.target.value)}
+                      className={errors.startTime ? "border-destructive" : ""}
                     />
+                    {errors.startTime && (
+                      <p className="text-sm text-destructive">{errors.startTime}</p>
+                    )}
                   </div>
                 </div>
 
@@ -405,9 +586,12 @@ const CreateEvent = () => {
                           placeholder="499"
                           value={formData.ticketPrice}
                           onChange={(e) => updateFormData("ticketPrice", e.target.value)}
-                          className="pl-10"
+                          className={`pl-10 ${errors.ticketPrice ? "border-destructive" : ""}`}
                         />
                       </div>
+                      {errors.ticketPrice && (
+                        <p className="text-sm text-destructive">{errors.ticketPrice}</p>
+                      )}
                     </div>
                   </div>
                 )}
@@ -472,6 +656,14 @@ const CreateEvent = () => {
                       <span className="font-medium capitalize">{formData.locationType}</span>
                     </div>
                     <div className="flex justify-between">
+                      <span className="text-muted-foreground">Date:</span>
+                      <span className="font-medium">
+                        {formData.startDate && formData.startTime 
+                          ? new Date(`${formData.startDate}T${formData.startTime}`).toLocaleString()
+                          : "Not set"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
                       <span className="text-muted-foreground">Tickets:</span>
                       <span className="font-medium">
                         {formData.ticketType === "free"
@@ -483,7 +675,11 @@ const CreateEvent = () => {
                 </Card>
 
                 <div className="flex items-start gap-2">
-                  <Checkbox id="publish" />
+                  <Checkbox 
+                    id="publish" 
+                    checked={publishImmediately}
+                    onCheckedChange={(checked) => setPublishImmediately(checked as boolean)}
+                  />
                   <label htmlFor="publish" className="text-sm text-muted-foreground cursor-pointer">
                     Publish immediately after creation
                   </label>
@@ -498,7 +694,7 @@ const CreateEvent = () => {
           <Button
             variant="outline"
             onClick={prevStep}
-            disabled={currentStep === 1}
+            disabled={currentStep === 1 || isSubmitting}
           >
             <ChevronLeft className="mr-1 h-4 w-4" />
             Previous
@@ -510,9 +706,18 @@ const CreateEvent = () => {
               <ChevronRight className="ml-1 h-4 w-4" />
             </Button>
           ) : (
-            <Button onClick={handleSubmit}>
-              <Check className="mr-1 h-4 w-4" />
-              Create Event
+            <Button onClick={handleSubmit} disabled={isSubmitting}>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                <>
+                  <Check className="mr-1 h-4 w-4" />
+                  Create Event
+                </>
+              )}
             </Button>
           )}
         </div>
