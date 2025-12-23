@@ -9,6 +9,7 @@ import Events from "./pages/Events";
 import EventDetails from "./pages/EventDetails";
 import CreateEvent from "./pages/CreateEvent";
 import Dashboard from "./pages/Dashboard";
+import Scanner from "./pages/Scanner";
 import Login from "./pages/auth/Login";
 import Signup from "./pages/auth/Signup";
 import NotFound from "./pages/NotFound";
@@ -28,6 +29,7 @@ const App = () => (
             <Route path="/events/:id" element={<EventDetails />} />
             <Route path="/create-event" element={<CreateEvent />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/dashboard/scanner" element={<Scanner />} />
             <Route path="/auth/login" element={<Login />} />
             <Route path="/auth/signup" element={<Signup />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
