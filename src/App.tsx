@@ -9,7 +9,9 @@ import Events from "./pages/Events";
 import EventDetails from "./pages/EventDetails";
 import EventRegistration from "./pages/EventRegistration";
 import CreateEvent from "./pages/CreateEvent";
+import EditEvent from "./pages/EditEvent";
 import Dashboard from "./pages/Dashboard";
+import MyTickets from "./pages/MyTickets";
 import Scanner from "./pages/Scanner";
 import Login from "./pages/auth/Login";
 import Signup from "./pages/auth/Signup";
@@ -30,7 +32,9 @@ const App = () => (
             <Route path="/events/:id" element={<EventDetails />} />
             <Route path="/events/:id/register" element={<EventRegistration />} />
             <Route path="/create-event" element={<CreateEvent />} />
+            <Route path="/events/:id/edit" element={<EditEvent />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/dashboard/my-tickets" element={<MyTickets />} />
             <Route path="/dashboard/scanner" element={<Scanner />} />
             <Route path="/auth/login" element={<Login />} />
             <Route path="/auth/signup" element={<Signup />} />
