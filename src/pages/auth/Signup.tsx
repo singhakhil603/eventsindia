@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
+import { signupSchema } from "@/lib/validations/auth";
 
 const Signup = () => {
   const [name, setName] = useState("");
@@ -18,6 +19,7 @@ const Signup = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [errors, setErrors] = useState<{ name?: string; email?: string; phone?: string; password?: string }>({});
   const { toast } = useToast();
   const { signUp, signInWithGoogle, user } = useAuth();
   const navigate = useNavigate();
@@ -30,6 +32,7 @@ const Signup = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrors({});
     
     if (!acceptTerms) {
       toast({
@@ -40,18 +43,23 @@ const Signup = () => {
       return;
     }
 
-    if (password.length < 8) {
-      toast({
-        title: "Password too short",
-        description: "Password must be at least 8 characters long.",
-        variant: "destructive",
+    const result = signupSchema.safeParse({ name, email, phone, password });
+    
+    if (!result.success) {
+      const fieldErrors: { name?: string; email?: string; phone?: string; password?: string } = {};
+      result.error.errors.forEach((err) => {
+        const field = err.path[0] as keyof typeof fieldErrors;
+        if (field && !fieldErrors[field]) {
+          fieldErrors[field] = err.message;
+        }
       });
+      setErrors(fieldErrors);
       return;
     }
 
     setIsLoading(true);
     
-    const { error } = await signUp(email, password, name);
+    const { error } = await signUp(result.data.email, result.data.password, result.data.name);
     
     setIsLoading(false);
     
@@ -112,10 +120,13 @@ const Signup = () => {
                     placeholder="John Doe"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="pl-10"
+                    className={`pl-10 ${errors.name ? "border-destructive" : ""}`}
                     required
                   />
                 </div>
+                {errors.name && (
+                  <p className="text-sm text-destructive">{errors.name}</p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -128,10 +139,13 @@ const Signup = () => {
                     placeholder="you@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="pl-10"
+                    className={`pl-10 ${errors.email ? "border-destructive" : ""}`}
                     required
                   />
                 </div>
+                {errors.email && (
+                  <p className="text-sm text-destructive">{errors.email}</p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -144,9 +158,12 @@ const Signup = () => {
                     placeholder="+91 98765 43210"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="pl-10"
+                    className={`pl-10 ${errors.phone ? "border-destructive" : ""}`}
                   />
                 </div>
+                {errors.phone && (
+                  <p className="text-sm text-destructive">{errors.phone}</p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -159,9 +176,8 @@ const Signup = () => {
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="pl-10 pr-10"
+                    className={`pl-10 pr-10 ${errors.password ? "border-destructive" : ""}`}
                     required
-                    minLength={8}
                   />
                   <button
                     type="button"
@@ -175,9 +191,13 @@ const Signup = () => {
                     )}
                   </button>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Must be at least 8 characters
-                </p>
+                {errors.password ? (
+                  <p className="text-sm text-destructive">{errors.password}</p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Must be at least 8 characters
+                  </p>
+                )}
               </div>
 
               <div className="flex items-start gap-2">

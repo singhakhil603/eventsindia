@@ -387,10 +387,12 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_own_profile_id: { Args: never; Returns: string }
       increment_ticket_sold_count: {
         Args: { ticket_uuid: string }
         Returns: undefined
       }
+      is_own_profile: { Args: { profile_id: string }; Returns: boolean }
     }
     Enums: {
       billing_cycle: "monthly" | "quarterly" | "yearly"
