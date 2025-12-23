@@ -38,6 +38,7 @@ function isRateLimited(email: string): boolean {
 
 interface EmailRequest {
   registrationId: string;
+  eventId: string;
   eventTitle: string;
   eventDate: string;
   eventTime: string;
@@ -54,6 +55,7 @@ function validateEmailRequest(data: any): data is EmailRequest {
   
   return (
     typeof data.registrationId === 'string' && uuidRegex.test(data.registrationId) &&
+    typeof data.eventId === 'string' && uuidRegex.test(data.eventId) &&
     typeof data.eventTitle === 'string' && data.eventTitle.length <= 200 &&
     typeof data.eventDate === 'string' && data.eventDate.length <= 50 &&
     typeof data.eventTime === 'string' && data.eventTime.length <= 50 &&
@@ -95,6 +97,7 @@ serve(async (req: Request): Promise<Response> => {
 
     const {
       registrationId,
+      eventId,
       eventTitle,
       eventDate,
       eventTime,
@@ -103,6 +106,10 @@ serve(async (req: Request): Promise<Response> => {
       userEmail,
       userName,
     } = data;
+    
+    // Build ticket URL
+    const appUrl = Deno.env.get("APP_URL") || "https://vxtyvihwlvjhhfgvbzog.lovableproject.com";
+    const ticketUrl = `${appUrl}/events/${eventId}/register`;
 
     // Check rate limit
     if (isRateLimited(userEmail)) {
@@ -123,9 +130,6 @@ serve(async (req: Request): Promise<Response> => {
     const safeUserName = escapeHtml(userName);
     const safeQrCode = escapeHtml(qrCode);
     const safeRegistrationId = escapeHtml(registrationId);
-
-    // Generate QR code as SVG for email
-    const qrCodeSvg = generateQRCodeSVG(qrCode);
     
     const emailHtml = `
       <!DOCTYPE html>
@@ -191,13 +195,13 @@ serve(async (req: Request): Promise<Response> => {
                           Your Entry Ticket
                         </p>
                         <p style="margin: 0 0 24px; color: #6b7280; font-size: 14px;">
-                          Show this QR code at the venue for check-in
+                          Click the button below to view your QR code ticket
                         </p>
-                        <div style="display: inline-block; padding: 20px; background-color: #ffffff; border: 2px dashed #f97316; border-radius: 12px;">
-                          ${qrCodeSvg}
-                        </div>
-                        <p style="margin: 16px 0 0; color: #9ca3af; font-size: 12px; font-family: monospace;">
-                          ${safeQrCode}
+                        <a href="${ticketUrl}" style="display: inline-block; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: 600; font-size: 16px;">
+                          🎫 View Your Ticket
+                        </a>
+                        <p style="margin: 24px 0 0; color: #9ca3af; font-size: 12px;">
+                          Ticket Code: <span style="font-family: monospace;">${safeQrCode}</span>
                         </p>
                       </div>
                       
@@ -266,86 +270,3 @@ serve(async (req: Request): Promise<Response> => {
   }
 });
 
-// Simple QR Code SVG generator
-function generateQRCodeSVG(data: string): string {
-  // Use a simple representation with the QR code data encoded
-  // For production, you'd use a proper QR code library
-  const size = 150;
-  const moduleCount = 21; // QR code version 1
-  const moduleSize = size / moduleCount;
-  
-  // Create a deterministic pattern based on the data
-  const hash = simpleHash(data);
-  const modules: boolean[][] = [];
-  
-  // Initialize with finder patterns and data pattern
-  for (let row = 0; row < moduleCount; row++) {
-    modules[row] = [];
-    for (let col = 0; col < moduleCount; col++) {
-      // Finder patterns (top-left, top-right, bottom-left)
-      if (isFinderPattern(row, col, moduleCount)) {
-        modules[row][col] = true;
-      } else if (isFinderBorder(row, col, moduleCount)) {
-        modules[row][col] = false;
-      } else {
-        // Data area - create pattern based on hash
-        const index = row * moduleCount + col;
-        modules[row][col] = ((hash >> (index % 32)) & 1) === 1 || 
-                           ((row + col) % 3 === 0 && index % 2 === 0);
-      }
-    }
-  }
-  
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">`;
-  svg += `<rect width="${size}" height="${size}" fill="white"/>`;
-  
-  for (let row = 0; row < moduleCount; row++) {
-    for (let col = 0; col < moduleCount; col++) {
-      if (modules[row][col]) {
-        svg += `<rect x="${col * moduleSize}" y="${row * moduleSize}" width="${moduleSize}" height="${moduleSize}" fill="black"/>`;
-      }
-    }
-  }
-  
-  svg += '</svg>';
-  return svg;
-}
-
-function isFinderPattern(row: number, col: number, size: number): boolean {
-  // Top-left finder
-  if (row < 7 && col < 7) {
-    if (row === 0 || row === 6 || col === 0 || col === 6) return true;
-    if (row >= 2 && row <= 4 && col >= 2 && col <= 4) return true;
-  }
-  // Top-right finder
-  if (row < 7 && col >= size - 7) {
-    const c = col - (size - 7);
-    if (row === 0 || row === 6 || c === 0 || c === 6) return true;
-    if (row >= 2 && row <= 4 && c >= 2 && c <= 4) return true;
-  }
-  // Bottom-left finder
-  if (row >= size - 7 && col < 7) {
-    const r = row - (size - 7);
-    if (r === 0 || r === 6 || col === 0 || col === 6) return true;
-    if (r >= 2 && r <= 4 && col >= 2 && col <= 4) return true;
-  }
-  return false;
-}
-
-function isFinderBorder(row: number, col: number, size: number): boolean {
-  // Check if position is in the white border around finder patterns
-  if ((row === 7 || col === 7) && (row < 8 || col < 8)) return true;
-  if ((row === 7 || col === size - 8) && (row < 8 || col >= size - 8)) return true;
-  if ((row === size - 8 || col === 7) && (row >= size - 8 || col < 8)) return true;
-  return false;
-}
-
-function simpleHash(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  return Math.abs(hash);
-}

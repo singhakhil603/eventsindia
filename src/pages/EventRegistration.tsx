@@ -197,6 +197,7 @@ const EventRegistration = () => {
       const { error } = await supabase.functions.invoke("send-registration-email", {
         body: {
           registrationId: reg.id,
+          eventId: event.id,
           eventTitle: event.title,
           eventDate: format(new Date(event.start_date), "EEEE, MMMM d, yyyy"),
           eventTime: format(new Date(event.start_date), "h:mm a"),
