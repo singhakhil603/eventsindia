@@ -13,6 +13,7 @@ import {
   User,
   Loader2
 } from "lucide-react";
+import { calculatePlatformFee, calculateTotalAmount } from "@/lib/platformFees";
 
 declare global {
   interface Window {
@@ -319,16 +320,21 @@ const EventRegistration = () => {
         throw new Error("Session expired. Please log in again.");
       }
 
+      // Calculate total with platform fee
+      const platformFee = calculatePlatformFee(ticket.price);
+      const totalAmount = calculateTotalAmount(ticket.price);
+
       // Create Razorpay order via edge function
       const { data, error } = await supabase.functions.invoke("razorpay-create-order", {
         body: {
           ticketId: selectedTicket,
           eventId: id,
-          amount: ticket.price,
+          ticketPrice: ticket.price,
+          platformFee: platformFee,
+          amount: totalAmount,
           currency: "INR",
         },
       });
-
       if (error) throw error;
       if (!data || !data.orderId) throw new Error("Failed to create payment order");
 
@@ -710,13 +716,22 @@ const EventRegistration = () => {
                     </span>
                   </div>
                   {!isFreeEvent && selectedTicket && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">Price</span>
-                      <span className="flex items-center font-semibold text-foreground">
-                        <IndianRupee className="h-3 w-3" />
-                        {tickets.find(t => t.id === selectedTicket)?.price.toLocaleString()}
-                      </span>
-                    </div>
+                    <>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Ticket Price</span>
+                        <span className="flex items-center text-foreground">
+                          <IndianRupee className="h-3 w-3" />
+                          {tickets.find(t => t.id === selectedTicket)?.price.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Platform Fee</span>
+                        <span className="flex items-center text-foreground">
+                          <IndianRupee className="h-3 w-3" />
+                          {calculatePlatformFee(tickets.find(t => t.id === selectedTicket)?.price || 0).toLocaleString()}
+                        </span>
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -730,7 +745,7 @@ const EventRegistration = () => {
                     ) : selectedTicket ? (
                       <>
                         <IndianRupee className="h-4 w-4" />
-                        {tickets.find(t => t.id === selectedTicket)?.price.toLocaleString()}
+                        {calculateTotalAmount(tickets.find(t => t.id === selectedTicket)?.price || 0).toLocaleString()}
                       </>
                     ) : (
                       "-"

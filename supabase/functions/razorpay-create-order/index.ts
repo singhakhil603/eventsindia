@@ -12,6 +12,21 @@ const VALID_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'AUD', 'CAD'
 // Maximum allowed amount (10 lakh INR)
 const MAX_AMOUNT = 1000000;
 
+/**
+ * Platform fee tiers based on ticket price
+ * ₹0 - ₹150      → ₹5
+ * ₹151 - ₹350    → ₹12
+ * ₹351 - ₹750    → ₹20
+ * ₹751+          → ₹25
+ */
+function calculatePlatformFee(ticketPrice: number): number {
+  if (ticketPrice <= 0) return 0;
+  if (ticketPrice <= 150) return 5;
+  if (ticketPrice <= 350) return 12;
+  if (ticketPrice <= 750) return 20;
+  return 25;
+}
+
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -20,9 +35,9 @@ serve(async (req) => {
 
   try {
     const body = await req.json();
-    const { ticketId, eventId, amount, currency = 'INR' } = body;
+    const { ticketId, eventId, ticketPrice, platformFee, amount, currency = 'INR' } = body;
     
-    console.log('[CREATE_ORDER] Request received:', { ticketId, eventId, amount, currency });
+    console.log('[CREATE_ORDER] Request received:', { ticketId, eventId, ticketPrice, platformFee, amount, currency });
 
     // === INPUT VALIDATION ===
     
@@ -39,6 +54,22 @@ serve(async (req) => {
     if (!eventId || typeof eventId !== 'string' || !uuidRegex.test(eventId)) {
       return new Response(
         JSON.stringify({ error: 'Invalid event ID format' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate ticketPrice is a positive number
+    if (typeof ticketPrice !== 'number' || isNaN(ticketPrice) || ticketPrice <= 0) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid ticket price' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate platformFee is a positive number
+    if (typeof platformFee !== 'number' || isNaN(platformFee) || platformFee < 0) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid platform fee' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -122,11 +153,31 @@ serve(async (req) => {
       );
     }
 
-    // Validate amount matches ticket price
-    if (Number(ticket.price) !== amount) {
-      console.error('[CREATE_ORDER] Price mismatch:', { ticketPrice: ticket.price, providedAmount: amount });
+    // Validate ticketPrice matches ticket price from database
+    if (Number(ticket.price) !== ticketPrice) {
+      console.error('[CREATE_ORDER] Ticket price mismatch:', { dbPrice: ticket.price, providedPrice: ticketPrice });
       return new Response(
-        JSON.stringify({ error: 'Amount does not match ticket price' }),
+        JSON.stringify({ error: 'Ticket price mismatch' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate platform fee matches expected calculation
+    const expectedPlatformFee = calculatePlatformFee(ticketPrice);
+    if (platformFee !== expectedPlatformFee) {
+      console.error('[CREATE_ORDER] Platform fee mismatch:', { expected: expectedPlatformFee, provided: platformFee });
+      return new Response(
+        JSON.stringify({ error: 'Invalid platform fee' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate total amount (ticket price + platform fee)
+    const expectedTotal = ticketPrice + platformFee;
+    if (amount !== expectedTotal) {
+      console.error('[CREATE_ORDER] Total amount mismatch:', { expected: expectedTotal, provided: amount });
+      return new Response(
+        JSON.stringify({ error: 'Invalid total amount' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
