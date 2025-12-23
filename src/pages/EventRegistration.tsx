@@ -97,6 +97,33 @@ const EventRegistration = () => {
     );
   }
 
+  const sendConfirmationEmail = async (reg: RegistrationData) => {
+    if (!user || !event) return;
+    
+    try {
+      const { error } = await supabase.functions.invoke("send-registration-email", {
+        body: {
+          registrationId: reg.id,
+          eventTitle: event.title,
+          eventDate: format(event.startDate, "EEEE, MMMM d, yyyy"),
+          eventTime: format(event.startDate, "h:mm a"),
+          eventLocation: event.location,
+          qrCode: reg.qr_code,
+          userEmail: user.email,
+          userName: user.user_metadata?.name || user.email?.split("@")[0] || "Attendee",
+        },
+      });
+
+      if (error) {
+        console.error("Failed to send confirmation email:", error);
+      } else {
+        console.log("Confirmation email sent successfully");
+      }
+    } catch (error) {
+      console.error("Error sending confirmation email:", error);
+    }
+  };
+
   const handleFreeRegistration = async () => {
     if (!user) {
       toast({
@@ -140,9 +167,13 @@ const EventRegistration = () => {
       if (regError) throw regError;
       
       setRegistration(reg);
+      
+      // Send confirmation email
+      await sendConfirmationEmail(reg);
+      
       toast({
         title: "Registration successful!",
-        description: "Your ticket has been generated.",
+        description: "Your ticket has been generated and emailed to you.",
       });
     } catch (error: any) {
       console.error("Registration error:", error);
