@@ -7,6 +7,7 @@ import { AuthProvider } from "@/hooks/useAuth";
 import Index from "./pages/Index";
 import Events from "./pages/Events";
 import EventDetails from "./pages/EventDetails";
+import EventRegistration from "./pages/EventRegistration";
 import CreateEvent from "./pages/CreateEvent";
 import Dashboard from "./pages/Dashboard";
 import Scanner from "./pages/Scanner";
@@ -27,6 +28,7 @@ const App = () => (
             <Route path="/" element={<Index />} />
             <Route path="/events" element={<Events />} />
             <Route path="/events/:id" element={<EventDetails />} />
+            <Route path="/events/:id/register" element={<EventRegistration />} />
             <Route path="/create-event" element={<CreateEvent />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/dashboard/scanner" element={<Scanner />} />

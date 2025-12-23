@@ -1,0 +1,487 @@
+import { useState, useEffect } from "react";
+import { useParams, Link } from "react-router-dom";
+import { QRCodeSVG } from "qrcode.react";
+import { 
+  Calendar, 
+  MapPin, 
+  Clock, 
+  IndianRupee,
+  ChevronLeft,
+  Download,
+  CheckCircle,
+  Ticket,
+  User,
+  Mail
+} from "lucide-react";
+import { format } from "date-fns";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Separator } from "@/components/ui/separator";
+import { useToast } from "@/hooks/use-toast";
+import Layout from "@/components/layout/Layout";
+import { mockEvents } from "@/data/mockEvents";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+
+interface RegistrationData {
+  id: string;
+  qr_code: string;
+  event_id: string;
+  ticket_id: string | null;
+  payment_status: string;
+}
+
+const EventRegistration = () => {
+  const { id } = useParams();
+  const { toast } = useToast();
+  const { user } = useAuth();
+  
+  const [selectedTicket, setSelectedTicket] = useState<string>("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [registration, setRegistration] = useState<RegistrationData | null>(null);
+  const [existingRegistration, setExistingRegistration] = useState<RegistrationData | null>(null);
+  
+  const event = mockEvents.find((e) => e.id === id);
+
+  const tickets = event ? [
+    { id: "free", name: "General Admission", price: event.isFree ? 0 : event.price, description: "Standard entry to the event", type: event.isFree ? "free" : "paid" },
+    ...(event.isFree ? [] : [{ id: "vip", name: "VIP Access", price: event.price * 2, description: "Premium seating, meet & greet, exclusive merchandise", type: "paid" as const }]),
+  ] : [];
+
+  // Check for existing registration
+  useEffect(() => {
+    const checkExistingRegistration = async () => {
+      if (!user || !id) return;
+      
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("user_id", user.id)
+        .single();
+      
+      if (!profile) return;
+      
+      const { data: reg } = await supabase
+        .from("registrations")
+        .select("id, qr_code, event_id, ticket_id, payment_status")
+        .eq("event_id", id)
+        .eq("user_id", profile.id)
+        .eq("payment_status", "completed")
+        .maybeSingle();
+      
+      if (reg) {
+        setExistingRegistration(reg);
+      }
+    };
+    
+    checkExistingRegistration();
+  }, [user, id]);
+
+  if (!event) {
+    return (
+      <Layout>
+        <div className="container py-16 text-center">
+          <h1 className="text-2xl font-bold text-foreground">Event not found</h1>
+          <p className="mt-2 text-muted-foreground">
+            The event you're looking for doesn't exist or has been removed.
+          </p>
+          <Button asChild className="mt-4">
+            <Link to="/events">Browse Events</Link>
+          </Button>
+        </div>
+      </Layout>
+    );
+  }
+
+  const handleFreeRegistration = async () => {
+    if (!user) {
+      toast({
+        title: "Please log in",
+        description: "You need to be logged in to register for events.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsLoading(true);
+    
+    try {
+      // Get user profile
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("user_id", user.id)
+        .single();
+      
+      if (profileError || !profile) {
+        throw new Error("Profile not found");
+      }
+
+      // Generate QR code
+      const qrCode = `EVT-${id}-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+      
+      // Create registration
+      const { data: reg, error: regError } = await supabase
+        .from("registrations")
+        .insert({
+          event_id: id,
+          user_id: profile.id,
+          qr_code: qrCode,
+          payment_status: "completed",
+          ticket_id: null,
+        })
+        .select("id, qr_code, event_id, ticket_id, payment_status")
+        .single();
+      
+      if (regError) throw regError;
+      
+      setRegistration(reg);
+      toast({
+        title: "Registration successful!",
+        description: "Your ticket has been generated.",
+      });
+    } catch (error: any) {
+      console.error("Registration error:", error);
+      toast({
+        title: "Registration failed",
+        description: error.message || "Something went wrong. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handlePaidRegistration = async () => {
+    if (!selectedTicket) {
+      toast({
+        title: "Select a ticket",
+        description: "Please select a ticket type to continue.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    toast({
+      title: "Payment integration",
+      description: "Razorpay payment flow will be integrated here.",
+    });
+  };
+
+  const downloadQRCode = () => {
+    const qrData = registration?.qr_code || existingRegistration?.qr_code;
+    if (!qrData) return;
+    
+    const svg = document.getElementById("qr-code-svg");
+    if (!svg) return;
+    
+    const svgData = new XMLSerializer().serializeToString(svg);
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    const img = new Image();
+    
+    img.onload = () => {
+      canvas.width = img.width;
+      canvas.height = img.height;
+      ctx?.drawImage(img, 0, 0);
+      
+      const pngFile = canvas.toDataURL("image/png");
+      const downloadLink = document.createElement("a");
+      downloadLink.download = `ticket-${event.title.replace(/\s+/g, "-").toLowerCase()}.png`;
+      downloadLink.href = pngFile;
+      downloadLink.click();
+    };
+    
+    img.src = "data:image/svg+xml;base64," + btoa(svgData);
+  };
+
+  // Show existing registration / confirmation
+  const currentRegistration = registration || existingRegistration;
+  if (currentRegistration) {
+    return (
+      <Layout>
+        <div className="container max-w-2xl py-8">
+          <Card className="overflow-hidden">
+            <div className="bg-primary p-6 text-center text-primary-foreground">
+              <CheckCircle className="mx-auto mb-4 h-16 w-16" />
+              <h1 className="text-2xl font-bold">Registration Confirmed!</h1>
+              <p className="mt-2 opacity-90">Your ticket is ready</p>
+            </div>
+            
+            <CardContent className="p-6">
+              {/* Event Details */}
+              <div className="mb-6 rounded-lg border border-border bg-muted/50 p-4">
+                <h2 className="mb-3 font-serif text-xl font-bold text-foreground">
+                  {event.title}
+                </h2>
+                <div className="space-y-2 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-primary" />
+                    <span>{format(event.startDate, "EEEE, MMMM d, yyyy")}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-primary" />
+                    <span>{format(event.startDate, "h:mm a")}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-primary" />
+                    <span>{event.location}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* QR Code */}
+              <div className="mb-6 flex flex-col items-center">
+                <p className="mb-4 text-center text-sm text-muted-foreground">
+                  Show this QR code at the venue for check-in
+                </p>
+                <div className="rounded-xl border-2 border-dashed border-primary/30 bg-background p-6">
+                  <QRCodeSVG
+                    id="qr-code-svg"
+                    value={currentRegistration.qr_code}
+                    size={200}
+                    level="H"
+                    includeMargin
+                    className="rounded-lg"
+                  />
+                </div>
+                <p className="mt-3 font-mono text-xs text-muted-foreground">
+                  {currentRegistration.qr_code}
+                </p>
+              </div>
+
+              <Separator className="my-6" />
+
+              {/* Actions */}
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Button onClick={downloadQRCode} className="flex-1">
+                  <Download className="mr-2 h-4 w-4" />
+                  Download Ticket
+                </Button>
+                <Button variant="outline" asChild className="flex-1">
+                  <Link to={`/events/${id}`}>
+                    View Event Details
+                  </Link>
+                </Button>
+              </div>
+
+              <p className="mt-4 text-center text-xs text-muted-foreground">
+                A confirmation email has been sent to your registered email address.
+              </p>
+            </CardContent>
+          </Card>
+
+          <div className="mt-6 text-center">
+            <Button variant="link" asChild>
+              <Link to="/events">
+                <ChevronLeft className="mr-1 h-4 w-4" />
+                Browse more events
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout>
+      <div className="container max-w-4xl py-8">
+        <Button variant="ghost" size="sm" asChild className="mb-6">
+          <Link to={`/events/${id}`}>
+            <ChevronLeft className="mr-1 h-4 w-4" />
+            Back to event
+          </Link>
+        </Button>
+
+        <div className="grid gap-8 lg:grid-cols-5">
+          {/* Registration Form */}
+          <div className="lg:col-span-3">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Ticket className="h-5 w-5 text-primary" />
+                  Register for Event
+                </CardTitle>
+                <CardDescription>
+                  Complete your registration for {event.title}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {!user ? (
+                  <div className="rounded-lg border border-border bg-muted/50 p-6 text-center">
+                    <User className="mx-auto mb-3 h-12 w-12 text-muted-foreground" />
+                    <h3 className="mb-2 font-semibold text-foreground">Login Required</h3>
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Please log in to register for this event
+                    </p>
+                    <Button asChild>
+                      <Link to="/auth/login">Log In</Link>
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    {/* User Info */}
+                    <div className="rounded-lg border border-border bg-muted/50 p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+                          <User className="h-5 w-5 text-primary" />
+                        </div>
+                        <div>
+                          <p className="font-medium text-foreground">{user.email}</p>
+                          <p className="text-sm text-muted-foreground">Logged in</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Ticket Selection */}
+                    {!event.isFree && (
+                      <div>
+                        <Label className="mb-3 block text-base font-medium">Select Ticket</Label>
+                        <RadioGroup
+                          value={selectedTicket}
+                          onValueChange={setSelectedTicket}
+                          className="space-y-3"
+                        >
+                          {tickets.map((ticket) => (
+                            <div
+                              key={ticket.id}
+                              className={`relative flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors ${
+                                selectedTicket === ticket.id
+                                  ? "border-primary bg-primary/5"
+                                  : "border-border hover:border-primary/50"
+                              }`}
+                            >
+                              <RadioGroupItem value={ticket.id} id={ticket.id} className="mt-1" />
+                              <Label htmlFor={ticket.id} className="flex-1 cursor-pointer">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-medium text-foreground">{ticket.name}</span>
+                                  <span className="flex items-center font-semibold text-primary">
+                                    <IndianRupee className="h-4 w-4" />
+                                    {ticket.price.toLocaleString()}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-sm text-muted-foreground">
+                                  {ticket.description}
+                                </p>
+                              </Label>
+                            </div>
+                          ))}
+                        </RadioGroup>
+                      </div>
+                    )}
+
+                    {/* Register Button */}
+                    {event.isFree ? (
+                      <Button
+                        size="lg"
+                        className="w-full"
+                        onClick={handleFreeRegistration}
+                        disabled={isLoading}
+                      >
+                        {isLoading ? "Registering..." : "Complete Free Registration"}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="lg"
+                        className="w-full"
+                        onClick={handlePaidRegistration}
+                        disabled={!selectedTicket || isLoading}
+                      >
+                        {isLoading ? "Processing..." : "Proceed to Payment"}
+                      </Button>
+                    )}
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Order Summary */}
+          <div className="lg:col-span-2">
+            <Card className="sticky top-20">
+              <CardHeader>
+                <CardTitle className="text-lg">Order Summary</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <img
+                  src={event.bannerUrl}
+                  alt={event.title}
+                  className="aspect-video w-full rounded-lg object-cover"
+                />
+                
+                <div>
+                  <h3 className="font-semibold text-foreground">{event.title}</h3>
+                  <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="h-4 w-4" />
+                      <span>{format(event.startDate, "MMM d, yyyy")}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4" />
+                      <span>{format(event.startDate, "h:mm a")}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4" />
+                      <span className="line-clamp-1">{event.location}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="space-y-2">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Ticket</span>
+                    <span className="text-foreground">
+                      {event.isFree ? (
+                        <Badge variant="secondary">Free</Badge>
+                      ) : selectedTicket ? (
+                        tickets.find(t => t.id === selectedTicket)?.name || "-"
+                      ) : (
+                        "-"
+                      )}
+                    </span>
+                  </div>
+                  {!event.isFree && selectedTicket && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Price</span>
+                      <span className="flex items-center font-semibold text-foreground">
+                        <IndianRupee className="h-3 w-3" />
+                        {tickets.find(t => t.id === selectedTicket)?.price.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <Separator />
+
+                <div className="flex justify-between font-semibold">
+                  <span className="text-foreground">Total</span>
+                  <span className="flex items-center text-primary">
+                    {event.isFree ? (
+                      "Free"
+                    ) : selectedTicket ? (
+                      <>
+                        <IndianRupee className="h-4 w-4" />
+                        {tickets.find(t => t.id === selectedTicket)?.price.toLocaleString()}
+                      </>
+                    ) : (
+                      "-"
+                    )}
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </div>
+    </Layout>
+  );
+};
+
+export default EventRegistration;
