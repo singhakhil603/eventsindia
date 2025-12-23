@@ -10,6 +10,7 @@ import {
   QrCode,
   BarChart3,
   Loader2,
+  Edit,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -277,6 +278,12 @@ const Dashboard = () => {
                             {event.status.charAt(0).toUpperCase() + event.status.slice(1)}
                           </Badge>
                           <Button variant="outline" size="sm" asChild>
+                            <Link to={`/events/${event.id}/edit`}>
+                              <Edit className="mr-1 h-3 w-3" />
+                              Edit
+                            </Link>
+                          </Button>
+                          <Button variant="ghost" size="sm" asChild>
                             <Link to={`/events/${event.id}`}>
                               View
                             </Link>
