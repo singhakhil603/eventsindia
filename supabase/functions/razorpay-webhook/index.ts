@@ -6,6 +6,21 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-razorpay-signature',
 };
 
+// Constant-time comparison to prevent timing attacks
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  
+  const aBytes = new TextEncoder().encode(a);
+  const bBytes = new TextEncoder().encode(b);
+  
+  let result = 0;
+  for (let i = 0; i < aBytes.length; i++) {
+    result |= aBytes[i] ^ bBytes[i];
+  }
+  
+  return result === 0;
+}
+
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -15,7 +30,7 @@ serve(async (req) => {
   try {
     const webhookSecret = Deno.env.get('RAZORPAY_WEBHOOK_SECRET');
     if (!webhookSecret) {
-      console.error('Webhook secret not configured');
+      console.error('[WEBHOOK] Webhook secret not configured');
       return new Response(
         JSON.stringify({ error: 'Webhook not configured' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -27,18 +42,18 @@ serve(async (req) => {
     const signature = req.headers.get('x-razorpay-signature');
 
     if (!signature) {
-      console.error('Missing webhook signature');
+      console.error('[WEBHOOK] Missing webhook signature');
       return new Response(
         JSON.stringify({ error: 'Missing signature' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    // Verify webhook signature
+    // Verify webhook signature using constant-time comparison
     const expectedSignature = await generateHmacSha256(body, webhookSecret);
     
-    if (expectedSignature !== signature) {
-      console.error('Invalid webhook signature');
+    if (!constantTimeEqual(expectedSignature, signature)) {
+      console.error('[WEBHOOK] Invalid webhook signature');
       return new Response(
         JSON.stringify({ error: 'Invalid signature' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -49,7 +64,7 @@ serve(async (req) => {
     const event = payload.event;
     const paymentEntity = payload.payload?.payment?.entity;
 
-    console.log('Webhook received:', event, paymentEntity?.id);
+    console.log('[WEBHOOK] Event received:', event, paymentEntity?.id);
 
     // Initialize Supabase client
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -60,9 +75,9 @@ serve(async (req) => {
       case 'payment.captured': {
         const orderId = paymentEntity?.order_id;
         const paymentId = paymentEntity?.id;
-        const method = paymentEntity?.method; // upi, card, netbanking, wallet
+        const method = paymentEntity?.method;
 
-        console.log('Payment captured:', { orderId, paymentId, method });
+        console.log('[WEBHOOK] Payment captured:', { orderId, paymentId, method });
 
         if (orderId) {
           // Update payment record
@@ -76,7 +91,7 @@ serve(async (req) => {
             .eq('razorpay_order_id', orderId);
 
           if (paymentError) {
-            console.error('Error updating payment:', paymentError);
+            console.error('[WEBHOOK] Payment update failed');
           }
 
           // Get registration and update status
@@ -93,7 +108,7 @@ serve(async (req) => {
               .eq('id', payment.registration_id);
 
             if (regError) {
-              console.error('Error updating registration:', regError);
+              console.error('[WEBHOOK] Registration update failed');
             }
 
             // Get ticket_id and increment sold_count
@@ -104,12 +119,6 @@ serve(async (req) => {
               .maybeSingle();
 
             if (reg?.ticket_id) {
-              const { error: ticketError } = await supabase
-                .from('tickets')
-                .update({ sold_count: supabase.rpc('increment', { row_id: reg.ticket_id }) })
-                .eq('id', reg.ticket_id);
-              
-              // Alternative: Use raw SQL increment
               await supabase.rpc('increment_ticket_sold_count', { ticket_uuid: reg.ticket_id });
             }
           }
@@ -120,10 +129,8 @@ serve(async (req) => {
       case 'payment.failed': {
         const orderId = paymentEntity?.order_id;
         const paymentId = paymentEntity?.id;
-        const errorCode = paymentEntity?.error_code;
-        const errorDescription = paymentEntity?.error_description;
 
-        console.log('Payment failed:', { orderId, paymentId, errorCode, errorDescription });
+        console.log('[WEBHOOK] Payment failed:', { orderId, paymentId });
 
         if (orderId) {
           // Update payment status to failed
@@ -136,7 +143,7 @@ serve(async (req) => {
             .eq('razorpay_order_id', orderId);
 
           if (paymentError) {
-            console.error('Error updating payment:', paymentError);
+            console.error('[WEBHOOK] Payment update failed');
           }
 
           // Update registration payment status
@@ -157,7 +164,7 @@ serve(async (req) => {
       }
 
       default:
-        console.log('Unhandled webhook event:', event);
+        console.log('[WEBHOOK] Unhandled event:', event);
     }
 
     return new Response(
@@ -165,7 +172,7 @@ serve(async (req) => {
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
-    console.error('Webhook error:', error);
+    console.error('[WEBHOOK] Unexpected error');
     return new Response(
       JSON.stringify({ error: 'Internal server error' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
