@@ -250,11 +250,34 @@ const CreateEvent = () => {
         .from("profiles")
         .select("id")
         .eq("user_id", user.id)
-        .single();
+        .maybeSingle();
 
-      if (profileError || !profile) {
-        throw new Error("Could not find your profile. Please try logging in again.");
+      if (profileError) {
+        console.error("Profile fetch error:", profileError);
+        throw new Error("Error fetching your profile. Please try again.");
       }
+
+      if (!profile) {
+        // Profile doesn't exist, create it
+        const { data: newProfile, error: createError } = await supabase
+          .from("profiles")
+          .insert({
+            user_id: user.id,
+            email: user.email,
+            name: user.user_metadata?.name || user.email?.split("@")[0] || "User",
+          })
+          .select("id")
+          .single();
+
+        if (createError || !newProfile) {
+          console.error("Profile creation error:", createError);
+          throw new Error("Could not create your profile. Please try logging in again.");
+        }
+
+        Object.assign(profile || {}, newProfile);
+      }
+
+      const profileId = profile?.id || (profile as any)?.id;
 
       // Upload banner if selected
       const bannerUrl = await uploadBanner();
@@ -278,7 +301,7 @@ const CreateEvent = () => {
           meeting_link: formData.meetingLink.trim() || null,
           start_date: startDateTime,
           end_date: endDateTime,
-          host_id: profile.id,
+          host_id: profileId,
           status: publishImmediately ? "published" as EventStatus : "draft" as EventStatus,
           banner_url: bannerUrl,
         })
