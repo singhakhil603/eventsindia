@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { 
@@ -11,8 +11,14 @@ import {
   CheckCircle,
   Ticket,
   User,
-  Mail
+  Loader2
 } from "lucide-react";
+
+declare global {
+  interface Window {
+    Razorpay: any;
+  }
+}
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +50,7 @@ const EventRegistration = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [registration, setRegistration] = useState<RegistrationData | null>(null);
   const [existingRegistration, setExistingRegistration] = useState<RegistrationData | null>(null);
+  const [razorpayLoaded, setRazorpayLoaded] = useState(false);
   
   const event = mockEvents.find((e) => e.id === id);
 
@@ -51,6 +58,21 @@ const EventRegistration = () => {
     { id: "free", name: "General Admission", price: event.isFree ? 0 : event.price, description: "Standard entry to the event", type: event.isFree ? "free" : "paid" },
     ...(event.isFree ? [] : [{ id: "vip", name: "VIP Access", price: event.price * 2, description: "Premium seating, meet & greet, exclusive merchandise", type: "paid" as const }]),
   ] : [];
+
+  // Load Razorpay script
+  useEffect(() => {
+    if (document.getElementById("razorpay-script")) {
+      setRazorpayLoaded(true);
+      return;
+    }
+    
+    const script = document.createElement("script");
+    script.id = "razorpay-script";
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => setRazorpayLoaded(true);
+    document.body.appendChild(script);
+  }, []);
 
   // Check for existing registration
   useEffect(() => {
@@ -197,10 +219,142 @@ const EventRegistration = () => {
       return;
     }
 
-    toast({
-      title: "Payment integration",
-      description: "Razorpay payment flow will be integrated here.",
-    });
+    if (!user) {
+      toast({
+        title: "Please log in",
+        description: "You need to be logged in to purchase tickets.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (!razorpayLoaded || !window.Razorpay) {
+      toast({
+        title: "Loading payment gateway",
+        description: "Please wait a moment and try again.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const ticket = tickets.find(t => t.id === selectedTicket);
+    if (!ticket) return;
+
+    setIsLoading(true);
+
+    try {
+      // Get session token for auth
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error("Session expired. Please log in again.");
+      }
+
+      // Create Razorpay order via edge function
+      const { data, error } = await supabase.functions.invoke("razorpay-create-order", {
+        body: {
+          ticketId: selectedTicket,
+          eventId: id,
+          amount: ticket.price,
+          currency: "INR",
+        },
+      });
+
+      if (error) throw error;
+      if (!data || !data.orderId) throw new Error("Failed to create payment order");
+
+      // Open Razorpay checkout
+      const options = {
+        key: data.keyId,
+        amount: data.amount,
+        currency: data.currency,
+        name: event?.title || "Event Registration",
+        description: `${ticket.name} - ${event?.title}`,
+        order_id: data.orderId,
+        prefill: {
+          name: data.prefill?.name || "",
+          email: data.prefill?.email || user.email || "",
+        },
+        theme: {
+          color: "#8B4513",
+        },
+        handler: async function (response: any) {
+          // Verify payment on backend
+          try {
+            const { data: verifyData, error: verifyError } = await supabase.functions.invoke(
+              "razorpay-verify-payment",
+              {
+                body: {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  registration_id: data.registrationId,
+                },
+              }
+            );
+
+            if (verifyError) throw verifyError;
+
+            if (verifyData?.success) {
+              const regData: RegistrationData = {
+                id: verifyData.registrationId,
+                qr_code: verifyData.qrCode,
+                event_id: verifyData.eventId,
+                ticket_id: selectedTicket,
+                payment_status: "completed",
+              };
+              setRegistration(regData);
+              
+              // Send confirmation email
+              await sendConfirmationEmail(regData);
+
+              toast({
+                title: "Payment successful!",
+                description: "Your ticket has been generated and emailed to you.",
+              });
+            } else {
+              throw new Error("Payment verification failed");
+            }
+          } catch (err: any) {
+            console.error("Verification error:", err);
+            toast({
+              title: "Payment verification issue",
+              description: "Payment received but verification pending. Contact support if needed.",
+              variant: "destructive",
+            });
+          }
+        },
+        modal: {
+          ondismiss: function () {
+            setIsLoading(false);
+            toast({
+              title: "Payment cancelled",
+              description: "You cancelled the payment. No charges were made.",
+            });
+          },
+        },
+      };
+
+      const razorpay = new window.Razorpay(options);
+      razorpay.on("payment.failed", function (response: any) {
+        console.error("Payment failed:", response.error);
+        setIsLoading(false);
+        toast({
+          title: "Payment failed",
+          description: response.error?.description || "Something went wrong. Please try again.",
+          variant: "destructive",
+        });
+      });
+
+      razorpay.open();
+    } catch (error: any) {
+      console.error("Payment initiation error:", error);
+      setIsLoading(false);
+      toast({
+        title: "Payment error",
+        description: error.message || "Failed to initiate payment. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
 
   const downloadQRCode = () => {
@@ -421,9 +575,16 @@ const EventRegistration = () => {
                         size="lg"
                         className="w-full"
                         onClick={handlePaidRegistration}
-                        disabled={!selectedTicket || isLoading}
+                        disabled={!selectedTicket || isLoading || !razorpayLoaded}
                       >
-                        {isLoading ? "Processing..." : "Proceed to Payment"}
+                        {isLoading ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Processing Payment...
+                          </>
+                        ) : (
+                          "Proceed to Payment"
+                        )}
                       </Button>
                     )}
                   </>
