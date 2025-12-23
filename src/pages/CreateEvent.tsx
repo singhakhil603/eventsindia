@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Calendar,
@@ -14,6 +14,7 @@ import {
   Repeat,
   IndianRupee,
   Loader2,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,6 +64,10 @@ const CreateEvent = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [publishImmediately, setPublishImmediately] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [bannerPreview, setBannerPreview] = useState<string>("");
+  const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -83,7 +88,6 @@ const CreateEvent = () => {
     ticketType: "free" as TicketType,
     ticketPrice: "",
     ticketQuantity: "",
-    bannerPreview: "",
   });
 
   const updateFormData = (field: string, value: string) => {
@@ -91,6 +95,79 @@ const CreateEvent = () => {
     // Clear error when user starts typing
     if (errors[field as keyof FormErrors]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      // Validate file type
+      if (!file.type.startsWith("image/")) {
+        toast({
+          title: "Invalid file type",
+          description: "Please select an image file (JPG, PNG, etc.)",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      // Validate file size (max 5MB)
+      if (file.size > 5 * 1024 * 1024) {
+        toast({
+          title: "File too large",
+          description: "Please select an image smaller than 5MB",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      setBannerFile(file);
+      // Create preview URL
+      const previewUrl = URL.createObjectURL(file);
+      setBannerPreview(previewUrl);
+    }
+  };
+
+  const removeBanner = () => {
+    setBannerFile(null);
+    if (bannerPreview) {
+      URL.revokeObjectURL(bannerPreview);
+    }
+    setBannerPreview("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const uploadBanner = async (): Promise<string | null> => {
+    if (!bannerFile || !user) return null;
+
+    setIsUploadingBanner(true);
+    try {
+      const fileExt = bannerFile.name.split(".").pop();
+      const fileName = `${user.id}/${Date.now()}.${fileExt}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("event-banners")
+        .upload(fileName, bannerFile);
+
+      if (uploadError) throw uploadError;
+
+      const { data: { publicUrl } } = supabase.storage
+        .from("event-banners")
+        .getPublicUrl(fileName);
+
+      return publicUrl;
+    } catch (error: any) {
+      console.error("Error uploading banner:", error);
+      toast({
+        title: "Upload Failed",
+        description: "Failed to upload banner image. Event will be created without a banner.",
+        variant: "destructive",
+      });
+      return null;
+    } finally {
+      setIsUploadingBanner(false);
     }
   };
 
@@ -179,6 +256,9 @@ const CreateEvent = () => {
         throw new Error("Could not find your profile. Please try logging in again.");
       }
 
+      // Upload banner if selected
+      const bannerUrl = await uploadBanner();
+
       // Combine date and time
       const startDateTime = new Date(`${formData.startDate}T${formData.startTime}`).toISOString();
       const endDateTime = formData.endDate && formData.endTime 
@@ -200,6 +280,7 @@ const CreateEvent = () => {
           end_date: endDateTime,
           host_id: profile.id,
           status: publishImmediately ? "published" as EventStatus : "draft" as EventStatus,
+          banner_url: bannerUrl,
         })
         .select()
         .single();
@@ -617,18 +698,55 @@ const CreateEvent = () => {
               <div className="space-y-6">
                 <div className="space-y-2">
                   <Label>Event Banner</Label>
-                  <div className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/20 p-12 transition-colors hover:border-primary">
-                    <Upload className="mb-4 h-12 w-12 text-muted-foreground" />
-                    <p className="mb-2 text-sm font-medium text-foreground">
-                      Drop your image here, or click to browse
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Recommended size: 1920x1080px (16:9)
-                    </p>
-                    <Button variant="outline" size="sm" className="mt-4">
-                      Choose File
-                    </Button>
-                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileSelect}
+                    className="hidden"
+                  />
+                  
+                  {bannerPreview ? (
+                    <div className="relative rounded-lg overflow-hidden">
+                      <img
+                        src={bannerPreview}
+                        alt="Banner preview"
+                        className="w-full h-64 object-cover"
+                      />
+                      <Button
+                        variant="destructive"
+                        size="icon"
+                        className="absolute top-2 right-2"
+                        onClick={removeBanner}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <div 
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/20 p-12 transition-colors hover:border-primary cursor-pointer"
+                    >
+                      <Upload className="mb-4 h-12 w-12 text-muted-foreground" />
+                      <p className="mb-2 text-sm font-medium text-foreground">
+                        Drop your image here, or click to browse
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Recommended size: 1920x1080px (16:9) • Max 5MB
+                      </p>
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="mt-4"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        Choose File
+                      </Button>
+                    </div>
+                  )}
                 </div>
 
                 <Card className="bg-accent/30">
@@ -671,6 +789,12 @@ const CreateEvent = () => {
                           : `₹${formData.ticketPrice || 0}`}
                       </span>
                     </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Banner:</span>
+                      <span className="font-medium">
+                        {bannerFile ? bannerFile.name : "No banner"}
+                      </span>
+                    </div>
                   </CardContent>
                 </Card>
 
@@ -706,11 +830,11 @@ const CreateEvent = () => {
               <ChevronRight className="ml-1 h-4 w-4" />
             </Button>
           ) : (
-            <Button onClick={handleSubmit} disabled={isSubmitting}>
+            <Button onClick={handleSubmit} disabled={isSubmitting || isUploadingBanner}>
               {isSubmitting ? (
                 <>
                   <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                  Creating...
+                  {isUploadingBanner ? "Uploading..." : "Creating..."}
                 </>
               ) : (
                 <>
