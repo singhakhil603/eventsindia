@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.send-registration-email]
 verify_jwt = false
+
+[functions.register-free-event]
+verify_jwt = false
