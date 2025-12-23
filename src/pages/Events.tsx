@@ -44,6 +44,7 @@ const Events = () => {
   const [events, setEvents] = useState<EventWithTickets[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [ticketPrices, setTicketPrices] = useState<Record<string, number>>({});
+  const [attendeeCounts, setAttendeeCounts] = useState<Record<string, number>>({});
 
   const locations = ["Mumbai", "Delhi NCR", "Bangalore", "Goa", "Online"];
 
@@ -81,6 +82,21 @@ const Events = () => {
             }
           });
           setTicketPrices(priceMap);
+        }
+        
+        // Fetch attendee counts (only completed registrations)
+        const { data: registrationsData } = await supabase
+          .from("registrations")
+          .select("event_id")
+          .in("event_id", eventIds)
+          .eq("payment_status", "completed");
+        
+        if (registrationsData) {
+          const countMap: Record<string, number> = {};
+          registrationsData.forEach(reg => {
+            countMap[reg.event_id] = (countMap[reg.event_id] || 0) + 1;
+          });
+          setAttendeeCounts(countMap);
         }
       }
       
@@ -377,6 +393,7 @@ const Events = () => {
                   category={event.category || "General"}
                   price={price}
                   isFree={isFree}
+                  attendeeCount={attendeeCounts[event.id] || 0}
                 />
               );
             })}

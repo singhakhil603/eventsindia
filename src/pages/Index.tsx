@@ -65,6 +65,7 @@ const Index = () => {
   const [featuredEvents, setFeaturedEvents] = useState<FeaturedEvent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [ticketPrices, setTicketPrices] = useState<Record<string, number>>({});
+  const [attendeeCounts, setAttendeeCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const fetchFeaturedEvents = async () => {
@@ -101,6 +102,21 @@ const Index = () => {
             }
           });
           setTicketPrices(priceMap);
+        }
+        
+        // Fetch attendee counts (only completed registrations)
+        const { data: registrationsData } = await supabase
+          .from("registrations")
+          .select("event_id")
+          .in("event_id", eventIds)
+          .eq("payment_status", "completed");
+        
+        if (registrationsData) {
+          const countMap: Record<string, number> = {};
+          registrationsData.forEach(reg => {
+            countMap[reg.event_id] = (countMap[reg.event_id] || 0) + 1;
+          });
+          setAttendeeCounts(countMap);
         }
       }
       
@@ -200,13 +216,14 @@ const Index = () => {
                     id={event.id}
                     title={event.title}
                     description={event.description || ""}
-                    bannerUrl={event.banner_url || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&q=80"}
+                    bannerUrl={event.banner_url || "https://images.unsplash.com/photo-1640158615573-cd28feb1bf4e?w=800&q=80"}
                     startDate={new Date(event.start_date)}
                     location={event.location || "TBA"}
                     locationType={event.location_type as "physical" | "virtual" | "hybrid"}
                     category={event.category || "General"}
                     price={price}
                     isFree={isFree}
+                    attendeeCount={attendeeCounts[event.id] || 0}
                   />
                 );
               })}

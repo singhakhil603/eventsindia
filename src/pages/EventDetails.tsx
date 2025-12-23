@@ -49,6 +49,8 @@ interface TicketData {
   price: number;
   description: string | null;
   ticket_type: string;
+  quantity: number | null;
+  sold_count: number;
 }
 
 interface HostProfile {
@@ -90,7 +92,7 @@ const EventDetails = () => {
       // Fetch tickets
       const { data: ticketsData } = await supabase
         .from("tickets")
-        .select("id, name, price, description, ticket_type")
+        .select("id, name, price, description, ticket_type, quantity, sold_count")
         .eq("event_id", id);
       
       setTickets(ticketsData || []);
@@ -381,21 +383,39 @@ const EventDetails = () => {
                     </div>
                   </div>
                 ) : (
-                  tickets.map((ticket) => (
-                    <div
-                      key={ticket.id}
-                      className="rounded-lg border border-border p-4 transition-colors hover:border-primary"
-                    >
-                      <div className="mb-2 flex items-center justify-between">
-                        <h4 className="font-semibold text-foreground">{ticket.name}</h4>
-                        <div className="flex items-center font-semibold text-primary">
-                          <IndianRupee className="h-4 w-4" />
-                          {ticket.price.toLocaleString()}
+                  tickets.map((ticket) => {
+                    const remainingSeats = ticket.quantity !== null 
+                      ? ticket.quantity - ticket.sold_count 
+                      : null;
+                    const isSoldOut = remainingSeats !== null && remainingSeats <= 0;
+                    
+                    return (
+                      <div
+                        key={ticket.id}
+                        className={`rounded-lg border p-4 transition-colors ${
+                          isSoldOut 
+                            ? "border-border bg-muted/30 opacity-60" 
+                            : "border-border hover:border-primary"
+                        }`}
+                      >
+                        <div className="mb-2 flex items-center justify-between">
+                          <h4 className="font-semibold text-foreground">{ticket.name}</h4>
+                          <div className="flex items-center font-semibold text-primary">
+                            <IndianRupee className="h-4 w-4" />
+                            {ticket.price.toLocaleString()}
+                          </div>
                         </div>
+                        <p className="text-sm text-muted-foreground">{ticket.description}</p>
+                        {remainingSeats !== null && (
+                          <p className={`mt-2 text-xs ${isSoldOut ? "text-destructive" : remainingSeats < 10 ? "text-amber-600" : "text-muted-foreground"}`}>
+                            {isSoldOut 
+                              ? "Sold out" 
+                              : `${remainingSeats} seat${remainingSeats === 1 ? "" : "s"} remaining`}
+                          </p>
+                        )}
                       </div>
-                      <p className="text-sm text-muted-foreground">{ticket.description}</p>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
 
                 <Separator />
