@@ -9,9 +9,9 @@ import {
   Clock, 
   IndianRupee,
   ExternalLink,
-  CalendarPlus,
   ChevronLeft,
-  Loader2
+  Loader2,
+  Download,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -19,9 +19,16 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import Layout from "@/components/layout/Layout";
 import { supabase } from "@/integrations/supabase/client";
+import { generateGoogleCalendarUrl, downloadICalFile } from "@/lib/calendar";
 
 interface EventData {
   id: string;
@@ -120,10 +127,31 @@ const EventDetails = () => {
     });
   };
 
-  const handleAddToCalendar = () => {
+  const handleAddToGoogleCalendar = () => {
+    if (!event) return;
+    const url = generateGoogleCalendarUrl({
+      title: event.title,
+      description: event.description,
+      startDate: event.start_date,
+      endDate: event.end_date,
+      location: event.location,
+    });
+    window.open(url, "_blank");
+  };
+
+  const handleDownloadIcal = () => {
+    if (!event) return;
+    downloadICalFile({
+      id: event.id,
+      title: event.title,
+      description: event.description,
+      startDate: event.start_date,
+      endDate: event.end_date,
+      location: event.location,
+    });
     toast({
-      title: "Added to calendar",
-      description: "Event has been added to your calendar.",
+      title: "Downloaded!",
+      description: "Calendar file has been downloaded.",
     });
   };
 
@@ -232,10 +260,24 @@ const EventDetails = () => {
                     <Heart className="mr-2 h-4 w-4" />
                     Save
                   </Button>
-                  <Button variant="outline" size="sm" onClick={handleAddToCalendar}>
-                    <CalendarPlus className="mr-2 h-4 w-4" />
-                    Add to Calendar
-                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm">
+                        <Calendar className="mr-2 h-4 w-4" />
+                        Add to Calendar
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem onClick={handleAddToGoogleCalendar}>
+                        <ExternalLink className="mr-2 h-4 w-4" />
+                        Google Calendar
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={handleDownloadIcal}>
+                        <Download className="mr-2 h-4 w-4" />
+                        Download .ics (Apple/Outlook)
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </CardContent>
             </Card>

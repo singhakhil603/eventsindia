@@ -11,6 +11,7 @@ import {
   BarChart3,
   Loader2,
   Edit,
+  BarChart2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -277,10 +278,14 @@ const Dashboard = () => {
                           <Badge variant={event.status === "published" ? "secondary" : "outline"}>
                             {event.status.charAt(0).toUpperCase() + event.status.slice(1)}
                           </Badge>
-                          <Button variant="outline" size="sm" asChild>
+                          <Button variant="outline" size="icon" asChild title="Analytics">
+                            <Link to={`/events/${event.id}/analytics`}>
+                              <BarChart2 className="h-4 w-4" />
+                            </Link>
+                          </Button>
+                          <Button variant="outline" size="icon" asChild title="Edit">
                             <Link to={`/events/${event.id}/edit`}>
-                              <Edit className="mr-1 h-3 w-3" />
-                              Edit
+                              <Edit className="h-4 w-4" />
                             </Link>
                           </Button>
                           <Button variant="ghost" size="sm" asChild>
