@@ -119,11 +119,52 @@ const EventDetails = () => {
     fetchEventData();
   }, [id]);
 
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
+  const handleShare = async () => {
+    const eventUrl = window.location.href;
+    const shareTitle = event?.title || "Check out this event!";
+    const shareText = `🎉 Come join us for ${shareTitle}!\n\n📅 ${event ? format(new Date(event.start_date), "EEEE, MMMM d, yyyy 'at' h:mm a") : ""}\n📍 ${event?.location || "Online Event"}\n\n`;
+
+    // Try native share with image if supported
+    if (navigator.share) {
+      try {
+        const shareData: ShareData = {
+          title: shareTitle,
+          text: shareText,
+          url: eventUrl,
+        };
+
+        // Try to share with image if available
+        if (event?.banner_url && navigator.canShare) {
+          try {
+            const response = await fetch(event.banner_url);
+            const blob = await response.blob();
+            const file = new File([blob], "event-banner.jpg", { type: blob.type });
+            
+            if (navigator.canShare({ files: [file] })) {
+              shareData.files = [file];
+            }
+          } catch (e) {
+            console.log("Could not attach image to share", e);
+          }
+        }
+
+        await navigator.share(shareData);
+        return;
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") {
+          console.log("Native share failed, falling back to clipboard", e);
+        } else {
+          return; // User cancelled the share
+        }
+      }
+    }
+
+    // Fallback to clipboard
+    const fullShareText = `${shareText}${eventUrl}`;
+    navigator.clipboard.writeText(fullShareText);
     toast({
       title: "Link copied!",
-      description: "Event link has been copied to your clipboard.",
+      description: "Event details have been copied to your clipboard.",
     });
   };
 
