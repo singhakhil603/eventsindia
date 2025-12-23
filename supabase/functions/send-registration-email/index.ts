@@ -226,6 +226,8 @@ serve(async (req: Request): Promise<Response> => {
       </html>
     `;
 
+    console.log("[EMAIL] Attempting to send email to:", userEmail);
+    
     const emailResponse = await resend.emails.send({
       from: "EventHub India <onboarding@resend.dev>",
       to: [userEmail],
@@ -233,7 +235,17 @@ serve(async (req: Request): Promise<Response> => {
       html: emailHtml,
     });
 
-    console.log("[EMAIL] Email sent successfully");
+    console.log("[EMAIL] Resend API response:", JSON.stringify(emailResponse));
+    
+    if (emailResponse.error) {
+      console.error("[EMAIL] Resend error:", emailResponse.error);
+      return new Response(
+        JSON.stringify({ error: "Email delivery failed" }),
+        { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } }
+      );
+    }
+
+    console.log("[EMAIL] Email sent successfully, id:", emailResponse.data?.id);
 
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
