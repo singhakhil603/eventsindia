@@ -1,0 +1,524 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Calendar,
+  MapPin,
+  Ticket,
+  Image,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Upload,
+  Globe,
+  Building,
+  Repeat,
+  IndianRupee,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import Layout from "@/components/layout/Layout";
+import { categories } from "@/data/mockEvents";
+import { useToast } from "@/hooks/use-toast";
+
+const steps = [
+  { id: 1, title: "Basic Info", icon: Calendar },
+  { id: 2, title: "Date & Location", icon: MapPin },
+  { id: 3, title: "Tickets", icon: Ticket },
+  { id: 4, title: "Media", icon: Image },
+];
+
+const CreateEvent = () => {
+  const [currentStep, setCurrentStep] = useState(1);
+  const { toast } = useToast();
+
+  // Form state
+  const [formData, setFormData] = useState({
+    title: "",
+    description: "",
+    category: "",
+    eventType: "single",
+    locationType: "physical",
+    location: "",
+    meetingLink: "",
+    startDate: "",
+    startTime: "",
+    endDate: "",
+    endTime: "",
+    ticketType: "free",
+    ticketPrice: "",
+    ticketQuantity: "",
+    bannerPreview: "",
+  });
+
+  const updateFormData = (field: string, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const nextStep = () => {
+    if (currentStep < steps.length) {
+      setCurrentStep(currentStep + 1);
+    }
+  };
+
+  const prevStep = () => {
+    if (currentStep > 1) {
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const handleSubmit = () => {
+    toast({
+      title: "Event Creation",
+      description: "Connect to Supabase to enable event creation and storage.",
+    });
+  };
+
+  return (
+    <Layout>
+      <div className="container max-w-4xl py-8">
+        <Button variant="ghost" size="sm" asChild className="mb-6">
+          <Link to="/">
+            <ChevronLeft className="mr-1 h-4 w-4" />
+            Back to Home
+          </Link>
+        </Button>
+
+        <div className="mb-8">
+          <h1 className="font-serif text-3xl font-bold text-foreground">Create a New Event</h1>
+          <p className="mt-2 text-muted-foreground">
+            Fill in the details to publish your event
+          </p>
+        </div>
+
+        {/* Progress Steps */}
+        <div className="mb-8">
+          <div className="flex items-center justify-between">
+            {steps.map((step, index) => (
+              <div key={step.id} className="flex items-center">
+                <div className="flex flex-col items-center">
+                  <div
+                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-colors ${
+                      currentStep >= step.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-muted-foreground"
+                    }`}
+                  >
+                    {currentStep > step.id ? (
+                      <Check className="h-5 w-5" />
+                    ) : (
+                      <step.icon className="h-5 w-5" />
+                    )}
+                  </div>
+                  <span
+                    className={`mt-2 text-xs font-medium ${
+                      currentStep >= step.id ? "text-foreground" : "text-muted-foreground"
+                    }`}
+                  >
+                    {step.title}
+                  </span>
+                </div>
+                {index < steps.length - 1 && (
+                  <div
+                    className={`mx-4 h-0.5 w-16 md:w-24 ${
+                      currentStep > step.id ? "bg-primary" : "bg-border"
+                    }`}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Step Content */}
+        <Card>
+          <CardContent className="p-6">
+            {/* Step 1: Basic Info */}
+            {currentStep === 1 && (
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <Label htmlFor="title">Event Title *</Label>
+                  <Input
+                    id="title"
+                    placeholder="Give your event a catchy title"
+                    value={formData.title}
+                    onChange={(e) => updateFormData("title", e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="description">Description *</Label>
+                  <Textarea
+                    id="description"
+                    placeholder="Tell attendees what your event is about..."
+                    rows={5}
+                    value={formData.description}
+                    onChange={(e) => updateFormData("description", e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="category">Category *</Label>
+                  <Select
+                    value={formData.category}
+                    onValueChange={(value) => updateFormData("category", value)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select a category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map((cat) => (
+                        <SelectItem key={cat.slug} value={cat.slug}>
+                          {cat.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Event Type</Label>
+                  <RadioGroup
+                    value={formData.eventType}
+                    onValueChange={(value) => updateFormData("eventType", value)}
+                    className="grid grid-cols-3 gap-4"
+                  >
+                    <Label
+                      htmlFor="single"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
+                        formData.eventType === "single"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="single" id="single" className="sr-only" />
+                      <Calendar className="h-6 w-6 text-primary" />
+                      <span className="text-sm font-medium">Single Event</span>
+                    </Label>
+                    <Label
+                      htmlFor="recurring"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
+                        formData.eventType === "recurring"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="recurring" id="recurring" className="sr-only" />
+                      <Repeat className="h-6 w-6 text-primary" />
+                      <span className="text-sm font-medium">Recurring</span>
+                    </Label>
+                    <Label
+                      htmlFor="subscription"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
+                        formData.eventType === "subscription"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="subscription" id="subscription" className="sr-only" />
+                      <Ticket className="h-6 w-6 text-primary" />
+                      <span className="text-sm font-medium">Subscription</span>
+                    </Label>
+                  </RadioGroup>
+                </div>
+              </div>
+            )}
+
+            {/* Step 2: Date & Location */}
+            {currentStep === 2 && (
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <Label>Location Type</Label>
+                  <RadioGroup
+                    value={formData.locationType}
+                    onValueChange={(value) => updateFormData("locationType", value)}
+                    className="grid grid-cols-3 gap-4"
+                  >
+                    <Label
+                      htmlFor="physical"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
+                        formData.locationType === "physical"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="physical" id="physical" className="sr-only" />
+                      <Building className="h-6 w-6 text-primary" />
+                      <span className="text-sm font-medium">In-Person</span>
+                    </Label>
+                    <Label
+                      htmlFor="virtual"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
+                        formData.locationType === "virtual"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="virtual" id="virtual" className="sr-only" />
+                      <Globe className="h-6 w-6 text-primary" />
+                      <span className="text-sm font-medium">Online</span>
+                    </Label>
+                    <Label
+                      htmlFor="hybrid"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
+                        formData.locationType === "hybrid"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="hybrid" id="hybrid" className="sr-only" />
+                      <MapPin className="h-6 w-6 text-primary" />
+                      <span className="text-sm font-medium">Hybrid</span>
+                    </Label>
+                  </RadioGroup>
+                </div>
+
+                {(formData.locationType === "physical" || formData.locationType === "hybrid") && (
+                  <div className="space-y-2">
+                    <Label htmlFor="location">Venue Address *</Label>
+                    <Input
+                      id="location"
+                      placeholder="Enter the venue address"
+                      value={formData.location}
+                      onChange={(e) => updateFormData("location", e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {(formData.locationType === "virtual" || formData.locationType === "hybrid") && (
+                  <div className="space-y-2">
+                    <Label htmlFor="meetingLink">Meeting Link</Label>
+                    <Input
+                      id="meetingLink"
+                      placeholder="https://zoom.us/j/..."
+                      value={formData.meetingLink}
+                      onChange={(e) => updateFormData("meetingLink", e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="startDate">Start Date *</Label>
+                    <Input
+                      id="startDate"
+                      type="date"
+                      value={formData.startDate}
+                      onChange={(e) => updateFormData("startDate", e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="startTime">Start Time *</Label>
+                    <Input
+                      id="startTime"
+                      type="time"
+                      value={formData.startTime}
+                      onChange={(e) => updateFormData("startTime", e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="endDate">End Date</Label>
+                    <Input
+                      id="endDate"
+                      type="date"
+                      value={formData.endDate}
+                      onChange={(e) => updateFormData("endDate", e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="endTime">End Time</Label>
+                    <Input
+                      id="endTime"
+                      type="time"
+                      value={formData.endTime}
+                      onChange={(e) => updateFormData("endTime", e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Step 3: Tickets */}
+            {currentStep === 3 && (
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <Label>Ticket Type</Label>
+                  <RadioGroup
+                    value={formData.ticketType}
+                    onValueChange={(value) => updateFormData("ticketType", value)}
+                    className="grid grid-cols-2 gap-4"
+                  >
+                    <Label
+                      htmlFor="free"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${
+                        formData.ticketType === "free"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="free" id="free" className="sr-only" />
+                      <Ticket className="h-8 w-8 text-primary" />
+                      <span className="text-lg font-medium">Free Event</span>
+                      <span className="text-sm text-muted-foreground">No payment required</span>
+                    </Label>
+                    <Label
+                      htmlFor="paid"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${
+                        formData.ticketType === "paid"
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
+                    >
+                      <RadioGroupItem value="paid" id="paid" className="sr-only" />
+                      <IndianRupee className="h-8 w-8 text-primary" />
+                      <span className="text-lg font-medium">Paid Event</span>
+                      <span className="text-sm text-muted-foreground">Set your ticket price</span>
+                    </Label>
+                  </RadioGroup>
+                </div>
+
+                {formData.ticketType === "paid" && (
+                  <div className="space-y-4 rounded-lg border border-border bg-card p-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="ticketPrice">Ticket Price (₹) *</Label>
+                      <div className="relative">
+                        <IndianRupee className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          id="ticketPrice"
+                          type="number"
+                          placeholder="499"
+                          value={formData.ticketPrice}
+                          onChange={(e) => updateFormData("ticketPrice", e.target.value)}
+                          className="pl-10"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <Label htmlFor="ticketQuantity">Number of Tickets Available</Label>
+                  <Input
+                    id="ticketQuantity"
+                    type="number"
+                    placeholder="Unlimited (leave empty)"
+                    value={formData.ticketQuantity}
+                    onChange={(e) => updateFormData("ticketQuantity", e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Leave empty for unlimited tickets
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Step 4: Media */}
+            {currentStep === 4 && (
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <Label>Event Banner</Label>
+                  <div className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/20 p-12 transition-colors hover:border-primary">
+                    <Upload className="mb-4 h-12 w-12 text-muted-foreground" />
+                    <p className="mb-2 text-sm font-medium text-foreground">
+                      Drop your image here, or click to browse
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Recommended size: 1920x1080px (16:9)
+                    </p>
+                    <Button variant="outline" size="sm" className="mt-4">
+                      Choose File
+                    </Button>
+                  </div>
+                </div>
+
+                <Card className="bg-accent/30">
+                  <CardHeader>
+                    <CardTitle className="text-lg">Event Preview</CardTitle>
+                    <CardDescription>
+                      Review your event details before publishing
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Title:</span>
+                      <span className="font-medium">{formData.title || "Not set"}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Category:</span>
+                      <span className="font-medium">{formData.category || "Not set"}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Type:</span>
+                      <span className="font-medium capitalize">{formData.eventType}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Location:</span>
+                      <span className="font-medium capitalize">{formData.locationType}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Tickets:</span>
+                      <span className="font-medium">
+                        {formData.ticketType === "free"
+                          ? "Free"
+                          : `₹${formData.ticketPrice || 0}`}
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <div className="flex items-start gap-2">
+                  <Checkbox id="publish" />
+                  <label htmlFor="publish" className="text-sm text-muted-foreground cursor-pointer">
+                    Publish immediately after creation
+                  </label>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Navigation Buttons */}
+        <div className="mt-6 flex justify-between">
+          <Button
+            variant="outline"
+            onClick={prevStep}
+            disabled={currentStep === 1}
+          >
+            <ChevronLeft className="mr-1 h-4 w-4" />
+            Previous
+          </Button>
+
+          {currentStep < steps.length ? (
+            <Button onClick={nextStep}>
+              Next
+              <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          ) : (
+            <Button onClick={handleSubmit}>
+              <Check className="mr-1 h-4 w-4" />
+              Create Event
+            </Button>
+          )}
+        </div>
+      </div>
+    </Layout>
+  );
+};
+
+export default CreateEvent;
