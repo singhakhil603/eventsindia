@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { 
@@ -23,15 +23,36 @@ import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import Layout from "@/components/layout/Layout";
-import { mockEvents } from "@/data/mockEvents";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+
+interface EventData {
+  id: string;
+  title: string;
+  description: string | null;
+  banner_url: string | null;
+  start_date: string;
+  end_date: string | null;
+  location: string | null;
+  location_type: string;
+  category: string | null;
+}
+
+interface TicketData {
+  id: string;
+  name: string;
+  price: number;
+  description: string | null;
+  ticket_type: string;
+  quantity: number | null;
+  sold_count: number;
+}
 
 interface RegistrationData {
   id: string;
@@ -48,16 +69,52 @@ const EventRegistration = () => {
   
   const [selectedTicket, setSelectedTicket] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingEvent, setIsLoadingEvent] = useState(true);
   const [registration, setRegistration] = useState<RegistrationData | null>(null);
   const [existingRegistration, setExistingRegistration] = useState<RegistrationData | null>(null);
   const [razorpayLoaded, setRazorpayLoaded] = useState(false);
-  
-  const event = mockEvents.find((e) => e.id === id);
+  const [event, setEvent] = useState<EventData | null>(null);
+  const [tickets, setTickets] = useState<TicketData[]>([]);
 
-  const tickets = event ? [
-    { id: "free", name: "General Admission", price: event.isFree ? 0 : event.price, description: "Standard entry to the event", type: event.isFree ? "free" : "paid" },
-    ...(event.isFree ? [] : [{ id: "vip", name: "VIP Access", price: event.price * 2, description: "Premium seating, meet & greet, exclusive merchandise", type: "paid" as const }]),
-  ] : [];
+  // Fetch event and tickets from database
+  useEffect(() => {
+    const fetchEventData = async () => {
+      if (!id) return;
+      
+      setIsLoadingEvent(true);
+      
+      // Fetch event
+      const { data: eventData, error: eventError } = await supabase
+        .from("events")
+        .select("id, title, description, banner_url, start_date, end_date, location, location_type, category")
+        .eq("id", id)
+        .maybeSingle();
+      
+      if (eventError || !eventData) {
+        console.error("Error fetching event:", eventError);
+        setIsLoadingEvent(false);
+        return;
+      }
+      
+      setEvent(eventData);
+      
+      // Fetch tickets for this event
+      const { data: ticketsData, error: ticketsError } = await supabase
+        .from("tickets")
+        .select("id, name, price, description, ticket_type, quantity, sold_count")
+        .eq("event_id", id);
+      
+      if (ticketsError) {
+        console.error("Error fetching tickets:", ticketsError);
+      } else {
+        setTickets(ticketsData || []);
+      }
+      
+      setIsLoadingEvent(false);
+    };
+    
+    fetchEventData();
+  }, [id]);
 
   // Load Razorpay script
   useEffect(() => {
@@ -83,7 +140,7 @@ const EventRegistration = () => {
         .from("profiles")
         .select("id")
         .eq("user_id", user.id)
-        .single();
+        .maybeSingle();
       
       if (!profile) return;
       
@@ -102,6 +159,19 @@ const EventRegistration = () => {
     
     checkExistingRegistration();
   }, [user, id]);
+
+  // Determine if event is free (has only free tickets or no paid tickets)
+  const isFreeEvent = tickets.length === 0 || tickets.every(t => t.ticket_type === "free" || t.price === 0);
+
+  if (isLoadingEvent) {
+    return (
+      <Layout>
+        <div className="container flex items-center justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      </Layout>
+    );
+  }
 
   if (!event) {
     return (
@@ -127,8 +197,8 @@ const EventRegistration = () => {
         body: {
           registrationId: reg.id,
           eventTitle: event.title,
-          eventDate: format(event.startDate, "EEEE, MMMM d, yyyy"),
-          eventTime: format(event.startDate, "h:mm a"),
+          eventDate: format(new Date(event.start_date), "EEEE, MMMM d, yyyy"),
+          eventTime: format(new Date(event.start_date), "h:mm a"),
           eventLocation: event.location,
           qrCode: reg.qr_code,
           userEmail: user.email,
@@ -406,11 +476,11 @@ const EventRegistration = () => {
                 <div className="space-y-2 text-sm text-muted-foreground">
                   <div className="flex items-center gap-2">
                     <Calendar className="h-4 w-4 text-primary" />
-                    <span>{format(event.startDate, "EEEE, MMMM d, yyyy")}</span>
+                    <span>{format(new Date(event.start_date), "EEEE, MMMM d, yyyy")}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-primary" />
-                    <span>{format(event.startDate, "h:mm a")}</span>
+                    <span>{format(new Date(event.start_date), "h:mm a")}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-primary" />
@@ -524,7 +594,7 @@ const EventRegistration = () => {
                     </div>
 
                     {/* Ticket Selection */}
-                    {!event.isFree && (
+                    {!isFreeEvent && tickets.length > 0 && (
                       <div>
                         <Label className="mb-3 block text-base font-medium">Select Ticket</Label>
                         <RadioGroup
@@ -561,7 +631,7 @@ const EventRegistration = () => {
                     )}
 
                     {/* Register Button */}
-                    {event.isFree ? (
+                    {isFreeEvent ? (
                       <Button
                         size="lg"
                         className="w-full"
@@ -601,7 +671,7 @@ const EventRegistration = () => {
               </CardHeader>
               <CardContent className="space-y-4">
                 <img
-                  src={event.bannerUrl}
+                  src={event.banner_url || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&q=80"}
                   alt={event.title}
                   className="aspect-video w-full rounded-lg object-cover"
                 />
@@ -611,11 +681,11 @@ const EventRegistration = () => {
                   <div className="mt-2 space-y-1 text-sm text-muted-foreground">
                     <div className="flex items-center gap-2">
                       <Calendar className="h-4 w-4" />
-                      <span>{format(event.startDate, "MMM d, yyyy")}</span>
+                      <span>{format(new Date(event.start_date), "MMM d, yyyy")}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4" />
-                      <span>{format(event.startDate, "h:mm a")}</span>
+                      <span>{format(new Date(event.start_date), "h:mm a")}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <MapPin className="h-4 w-4" />
@@ -630,7 +700,7 @@ const EventRegistration = () => {
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Ticket</span>
                     <span className="text-foreground">
-                      {event.isFree ? (
+                      {isFreeEvent ? (
                         <Badge variant="secondary">Free</Badge>
                       ) : selectedTicket ? (
                         tickets.find(t => t.id === selectedTicket)?.name || "-"
@@ -639,7 +709,7 @@ const EventRegistration = () => {
                       )}
                     </span>
                   </div>
-                  {!event.isFree && selectedTicket && (
+                  {!isFreeEvent && selectedTicket && (
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Price</span>
                       <span className="flex items-center font-semibold text-foreground">
@@ -655,7 +725,7 @@ const EventRegistration = () => {
                 <div className="flex justify-between font-semibold">
                   <span className="text-foreground">Total</span>
                   <span className="flex items-center text-primary">
-                    {event.isFree ? (
+                    {isFreeEvent ? (
                       "Free"
                     ) : selectedTicket ? (
                       <>
