@@ -12,6 +12,33 @@ const VALID_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'AUD', 'CAD'
 // Maximum allowed amount (10 lakh INR)
 const MAX_AMOUNT = 1000000;
 
+// Rate limiting configuration
+const RATE_LIMIT_WINDOW_MS = 3600000; // 1 hour
+const MAX_ORDERS_PER_USER = 10;
+const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
+
+/**
+ * Check rate limit for a user
+ * Returns true if rate limited, false otherwise
+ */
+function isRateLimited(userId: string): boolean {
+  const now = Date.now();
+  const userLimit = rateLimitMap.get(userId);
+  
+  if (!userLimit || now - userLimit.windowStart > RATE_LIMIT_WINDOW_MS) {
+    // New window
+    rateLimitMap.set(userId, { count: 1, windowStart: now });
+    return false;
+  }
+  
+  if (userLimit.count >= MAX_ORDERS_PER_USER) {
+    return true;
+  }
+  
+  userLimit.count++;
+  return false;
+}
+
 /**
  * Platform fee tiers based on ticket price
  * ₹0 - ₹150      → ₹5
@@ -27,6 +54,15 @@ function calculatePlatformFee(ticketPrice: number): number {
   return 25;
 }
 
+/**
+ * Generate cryptographically secure QR code
+ */
+function generateSecureQRCode(): string {
+  // Use crypto.randomUUID() for cryptographically secure random generation
+  const uuid = crypto.randomUUID();
+  return `REG-${uuid}`;
+}
+
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -37,7 +73,7 @@ serve(async (req) => {
     const body = await req.json();
     const { ticketId, eventId, ticketPrice, platformFee, amount, currency = 'INR' } = body;
     
-    console.log('[CREATE_ORDER] Request received:', { ticketId, eventId, ticketPrice, platformFee, amount, currency });
+    console.log('[CREATE_ORDER] Request received');
 
     // === INPUT VALIDATION ===
     
@@ -45,7 +81,7 @@ serve(async (req) => {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!ticketId || typeof ticketId !== 'string' || !uuidRegex.test(ticketId)) {
       return new Response(
-        JSON.stringify({ error: 'Invalid ticket ID format' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -53,7 +89,7 @@ serve(async (req) => {
     // Validate eventId is a valid UUID
     if (!eventId || typeof eventId !== 'string' || !uuidRegex.test(eventId)) {
       return new Response(
-        JSON.stringify({ error: 'Invalid event ID format' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -61,7 +97,7 @@ serve(async (req) => {
     // Validate ticketPrice is a positive number
     if (typeof ticketPrice !== 'number' || isNaN(ticketPrice) || ticketPrice <= 0) {
       return new Response(
-        JSON.stringify({ error: 'Invalid ticket price' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -69,7 +105,7 @@ serve(async (req) => {
     // Validate platformFee is a positive number
     if (typeof platformFee !== 'number' || isNaN(platformFee) || platformFee < 0) {
       return new Response(
-        JSON.stringify({ error: 'Invalid platform fee' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -77,7 +113,7 @@ serve(async (req) => {
     // Validate amount is a positive number within range
     if (typeof amount !== 'number' || isNaN(amount) || amount <= 0 || amount > MAX_AMOUNT) {
       return new Response(
-        JSON.stringify({ error: 'Invalid amount. Must be a positive number up to 1,000,000' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -85,7 +121,7 @@ serve(async (req) => {
     // Validate currency
     if (!VALID_CURRENCIES.includes(currency)) {
       return new Response(
-        JSON.stringify({ error: 'Invalid currency code' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -97,7 +133,7 @@ serve(async (req) => {
     if (!keyId || !keySecret) {
       console.error('[CREATE_ORDER] Razorpay credentials not configured');
       return new Response(
-        JSON.stringify({ error: 'Payment gateway not configured' }),
+        JSON.stringify({ error: 'Service temporarily unavailable' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -127,6 +163,15 @@ serve(async (req) => {
       );
     }
 
+    // === RATE LIMITING ===
+    if (isRateLimited(user.id)) {
+      console.warn('[CREATE_ORDER] Rate limit exceeded for user');
+      return new Response(
+        JSON.stringify({ error: 'Too many requests. Please try again later.' }),
+        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // === BUSINESS LOGIC VALIDATION ===
     
     // Verify ticket exists, belongs to event, and price matches
@@ -137,27 +182,27 @@ serve(async (req) => {
       .single();
 
     if (ticketError || !ticket) {
-      console.error('[CREATE_ORDER] Ticket not found:', ticketId);
+      console.error('[CREATE_ORDER] Ticket lookup failed');
       return new Response(
-        JSON.stringify({ error: 'Ticket not found' }),
+        JSON.stringify({ error: 'Resource not found' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     // Validate ticket belongs to the specified event
     if (ticket.event_id !== eventId) {
-      console.error('[CREATE_ORDER] Ticket/event mismatch:', { ticketEventId: ticket.event_id, providedEventId: eventId });
+      console.error('[CREATE_ORDER] Ticket/event mismatch');
       return new Response(
-        JSON.stringify({ error: 'Ticket does not belong to this event' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     // Validate ticketPrice matches ticket price from database
     if (Number(ticket.price) !== ticketPrice) {
-      console.error('[CREATE_ORDER] Ticket price mismatch:', { dbPrice: ticket.price, providedPrice: ticketPrice });
+      console.error('[CREATE_ORDER] Price validation failed');
       return new Response(
-        JSON.stringify({ error: 'Ticket price mismatch' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -165,9 +210,9 @@ serve(async (req) => {
     // Validate platform fee matches expected calculation
     const expectedPlatformFee = calculatePlatformFee(ticketPrice);
     if (platformFee !== expectedPlatformFee) {
-      console.error('[CREATE_ORDER] Platform fee mismatch:', { expected: expectedPlatformFee, provided: platformFee });
+      console.error('[CREATE_ORDER] Platform fee validation failed');
       return new Response(
-        JSON.stringify({ error: 'Invalid platform fee' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -175,9 +220,9 @@ serve(async (req) => {
     // Validate total amount (ticket price + platform fee)
     const expectedTotal = ticketPrice + platformFee;
     if (amount !== expectedTotal) {
-      console.error('[CREATE_ORDER] Total amount mismatch:', { expected: expectedTotal, provided: amount });
+      console.error('[CREATE_ORDER] Amount validation failed');
       return new Response(
-        JSON.stringify({ error: 'Invalid total amount' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -185,7 +230,7 @@ serve(async (req) => {
     // Check ticket availability
     if (ticket.quantity !== null && ticket.sold_count >= ticket.quantity) {
       return new Response(
-        JSON.stringify({ error: 'Ticket sold out' }),
+        JSON.stringify({ error: 'Ticket unavailable' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -198,16 +243,16 @@ serve(async (req) => {
       .single();
 
     if (eventError || !event) {
-      console.error('[CREATE_ORDER] Event not found:', eventId);
+      console.error('[CREATE_ORDER] Event lookup failed');
       return new Response(
-        JSON.stringify({ error: 'Event not found' }),
+        JSON.stringify({ error: 'Resource not found' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     if (event.status !== 'published') {
       return new Response(
-        JSON.stringify({ error: 'Event is not available for registration' }),
+        JSON.stringify({ error: 'Event not available' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -238,7 +283,7 @@ serve(async (req) => {
 
     if (existingReg) {
       return new Response(
-        JSON.stringify({ error: 'You are already registered for this event' }),
+        JSON.stringify({ error: 'Already registered for this event' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -247,7 +292,7 @@ serve(async (req) => {
     const orderData = {
       amount: Math.round(amount * 100), // Convert to paise
       currency,
-      receipt: `rcpt_${Date.now()}`,
+      receipt: `rcpt_${crypto.randomUUID().slice(0, 8)}`,
       notes: {
         ticket_id: ticketId,
         event_id: eventId,
@@ -269,16 +314,16 @@ serve(async (req) => {
     if (!razorpayResponse.ok) {
       console.error('[CREATE_ORDER] Razorpay API failed');
       return new Response(
-        JSON.stringify({ error: 'Failed to create payment order' }),
+        JSON.stringify({ error: 'Payment service error' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     const order = await razorpayResponse.json();
-    console.log('[CREATE_ORDER] Razorpay order created:', order.id);
+    console.log('[CREATE_ORDER] Razorpay order created');
 
-    // Generate unique QR code for registration
-    const qrCode = `REG-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    // Generate cryptographically secure QR code
+    const qrCode = generateSecureQRCode();
 
     // Create registration with pending payment
     const { data: registration, error: regError } = await supabase
@@ -296,7 +341,7 @@ serve(async (req) => {
     if (regError) {
       console.error('[CREATE_ORDER] Registration creation failed');
       return new Response(
-        JSON.stringify({ error: 'Failed to create registration' }),
+        JSON.stringify({ error: 'Unable to process request' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -333,7 +378,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('[CREATE_ORDER] Unexpected error');
     return new Response(
-      JSON.stringify({ error: 'Unable to process request. Please try again.' }),
+      JSON.stringify({ error: 'Unable to process request' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

@@ -6,6 +6,33 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Rate limiting configuration
+const RATE_LIMIT_WINDOW_MS = 3600000; // 1 hour
+const MAX_VERIFICATIONS_PER_IP = 100;
+const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
+
+/**
+ * Check rate limit for an IP
+ * Returns true if rate limited, false otherwise
+ */
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const ipLimit = rateLimitMap.get(ip);
+  
+  if (!ipLimit || now - ipLimit.windowStart > RATE_LIMIT_WINDOW_MS) {
+    // New window
+    rateLimitMap.set(ip, { count: 1, windowStart: now });
+    return false;
+  }
+  
+  if (ipLimit.count >= MAX_VERIFICATIONS_PER_IP) {
+    return true;
+  }
+  
+  ipLimit.count++;
+  return false;
+}
+
 // Constant-time comparison to prevent timing attacks
 function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -28,6 +55,20 @@ serve(async (req) => {
   }
 
   try {
+    // Get client IP for rate limiting
+    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 
+                     req.headers.get('cf-connecting-ip') || 
+                     'unknown';
+
+    // Check rate limit
+    if (isRateLimited(clientIP)) {
+      console.warn('[VERIFY_PAYMENT] Rate limit exceeded');
+      return new Response(
+        JSON.stringify({ error: 'Too many requests. Please try again later.' }),
+        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const body = await req.json();
     const { 
       razorpay_order_id, 
@@ -36,14 +77,14 @@ serve(async (req) => {
       registration_id 
     } = body;
 
-    console.log('[VERIFY_PAYMENT] Request received:', { razorpay_order_id, razorpay_payment_id, registration_id });
+    console.log('[VERIFY_PAYMENT] Request received');
 
     // === INPUT VALIDATION ===
     
     // Validate razorpay_order_id format (starts with order_)
     if (!razorpay_order_id || typeof razorpay_order_id !== 'string' || !razorpay_order_id.startsWith('order_')) {
       return new Response(
-        JSON.stringify({ error: 'Invalid order ID format' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -51,7 +92,7 @@ serve(async (req) => {
     // Validate razorpay_payment_id format (starts with pay_)
     if (!razorpay_payment_id || typeof razorpay_payment_id !== 'string' || !razorpay_payment_id.startsWith('pay_')) {
       return new Response(
-        JSON.stringify({ error: 'Invalid payment ID format' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -59,7 +100,7 @@ serve(async (req) => {
     // Validate razorpay_signature is a hex string
     if (!razorpay_signature || typeof razorpay_signature !== 'string' || !/^[a-f0-9]{64}$/i.test(razorpay_signature)) {
       return new Response(
-        JSON.stringify({ error: 'Invalid signature format' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -68,7 +109,7 @@ serve(async (req) => {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!registration_id || typeof registration_id !== 'string' || !uuidRegex.test(registration_id)) {
       return new Response(
-        JSON.stringify({ error: 'Invalid registration ID format' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -77,7 +118,7 @@ serve(async (req) => {
     if (!keySecret) {
       console.error('[VERIFY_PAYMENT] Razorpay key secret not configured');
       return new Response(
-        JSON.stringify({ error: 'Payment gateway not configured' }),
+        JSON.stringify({ error: 'Service temporarily unavailable' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -91,7 +132,7 @@ serve(async (req) => {
     if (!constantTimeEqual(expectedSignature, razorpay_signature)) {
       console.error('[VERIFY_PAYMENT] Signature verification failed');
       return new Response(
-        JSON.stringify({ error: 'Payment verification failed' }),
+        JSON.stringify({ error: 'Verification failed' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -113,9 +154,9 @@ serve(async (req) => {
       .single();
 
     if (paymentLookupError || !paymentRecord) {
-      console.error('[VERIFY_PAYMENT] Payment record not found for order:', razorpay_order_id);
+      console.error('[VERIFY_PAYMENT] Payment record not found');
       return new Response(
-        JSON.stringify({ error: 'Payment record not found' }),
+        JSON.stringify({ error: 'Payment not found' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -124,7 +165,7 @@ serve(async (req) => {
     if (paymentRecord.registration_id !== registration_id) {
       console.error('[VERIFY_PAYMENT] Registration ID mismatch');
       return new Response(
-        JSON.stringify({ error: 'Invalid registration for this payment' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -175,17 +216,24 @@ serve(async (req) => {
     if (regError) {
       console.error('[VERIFY_PAYMENT] Registration update failed');
       return new Response(
-        JSON.stringify({ error: 'Failed to update registration' }),
+        JSON.stringify({ error: 'Unable to process request' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    // Increment sold_count for the ticket
+    // Increment sold_count for the ticket (with registration validation)
     if (registration?.ticket_id) {
-      await supabase.rpc('increment_ticket_sold_count', { ticket_uuid: registration.ticket_id });
+      try {
+        await supabase.rpc('increment_ticket_sold_count', { 
+          ticket_uuid: registration.ticket_id,
+          registration_uuid: registration.id
+        });
+      } catch (rpcError) {
+        console.error('[VERIFY_PAYMENT] Failed to increment ticket count');
+      }
     }
 
-    console.log('[VERIFY_PAYMENT] Payment verified and registration updated:', registration.id);
+    console.log('[VERIFY_PAYMENT] Payment verified and registration updated');
 
     return new Response(
       JSON.stringify({
@@ -199,7 +247,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('[VERIFY_PAYMENT] Unexpected error');
     return new Response(
-      JSON.stringify({ error: 'Unable to process request. Please try again.' }),
+      JSON.stringify({ error: 'Unable to process request' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

@@ -32,7 +32,7 @@ serve(async (req) => {
     if (!webhookSecret) {
       console.error('[WEBHOOK] Webhook secret not configured');
       return new Response(
-        JSON.stringify({ error: 'Webhook not configured' }),
+        JSON.stringify({ error: 'Service unavailable' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -44,7 +44,7 @@ serve(async (req) => {
     if (!signature) {
       console.error('[WEBHOOK] Missing webhook signature');
       return new Response(
-        JSON.stringify({ error: 'Missing signature' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -55,7 +55,7 @@ serve(async (req) => {
     if (!constantTimeEqual(expectedSignature, signature)) {
       console.error('[WEBHOOK] Invalid webhook signature');
       return new Response(
-        JSON.stringify({ error: 'Invalid signature' }),
+        JSON.stringify({ error: 'Invalid request' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -64,7 +64,7 @@ serve(async (req) => {
     const event = payload.event;
     const paymentEntity = payload.payload?.payment?.entity;
 
-    console.log('[WEBHOOK] Event received:', event, paymentEntity?.id);
+    console.log('[WEBHOOK] Event received:', event);
 
     // Initialize Supabase client
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -77,7 +77,7 @@ serve(async (req) => {
         const paymentId = paymentEntity?.id;
         const method = paymentEntity?.method;
 
-        console.log('[WEBHOOK] Payment captured:', { orderId, paymentId, method });
+        console.log('[WEBHOOK] Payment captured');
 
         if (orderId) {
           // Update payment record
@@ -111,7 +111,7 @@ serve(async (req) => {
               console.error('[WEBHOOK] Registration update failed');
             }
 
-            // Get ticket_id and increment sold_count
+            // Get ticket_id and increment sold_count (with validation)
             const { data: reg } = await supabase
               .from('registrations')
               .select('ticket_id')
@@ -119,7 +119,14 @@ serve(async (req) => {
               .maybeSingle();
 
             if (reg?.ticket_id) {
-              await supabase.rpc('increment_ticket_sold_count', { ticket_uuid: reg.ticket_id });
+              try {
+                await supabase.rpc('increment_ticket_sold_count', { 
+                  ticket_uuid: reg.ticket_id,
+                  registration_uuid: payment.registration_id
+                });
+              } catch (rpcError) {
+                console.error('[WEBHOOK] Failed to increment ticket count');
+              }
             }
           }
         }
@@ -130,7 +137,7 @@ serve(async (req) => {
         const orderId = paymentEntity?.order_id;
         const paymentId = paymentEntity?.id;
 
-        console.log('[WEBHOOK] Payment failed:', { orderId, paymentId });
+        console.log('[WEBHOOK] Payment failed');
 
         if (orderId) {
           // Update payment status to failed
@@ -174,7 +181,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('[WEBHOOK] Unexpected error');
     return new Response(
-      JSON.stringify({ error: 'Internal server error' }),
+      JSON.stringify({ error: 'Internal error' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

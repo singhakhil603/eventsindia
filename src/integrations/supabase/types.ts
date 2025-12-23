@@ -389,7 +389,7 @@ export type Database = {
     Functions: {
       get_own_profile_id: { Args: never; Returns: string }
       increment_ticket_sold_count: {
-        Args: { ticket_uuid: string }
+        Args: { registration_uuid: string; ticket_uuid: string }
         Returns: undefined
       }
       is_host_of_event_attendee: {
