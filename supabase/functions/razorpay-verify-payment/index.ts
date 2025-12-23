@@ -6,6 +6,21 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Constant-time comparison to prevent timing attacks
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  
+  const aBytes = new TextEncoder().encode(a);
+  const bBytes = new TextEncoder().encode(b);
+  
+  let result = 0;
+  for (let i = 0; i < aBytes.length; i++) {
+    result |= aBytes[i] ^ bBytes[i];
+  }
+  
+  return result === 0;
+}
+
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -13,52 +28,128 @@ serve(async (req) => {
   }
 
   try {
+    const body = await req.json();
     const { 
       razorpay_order_id, 
       razorpay_payment_id, 
       razorpay_signature,
       registration_id 
-    } = await req.json();
+    } = body;
 
-    console.log('Verifying payment:', { razorpay_order_id, razorpay_payment_id, registration_id });
+    console.log('[VERIFY_PAYMENT] Request received:', { razorpay_order_id, razorpay_payment_id, registration_id });
 
-    // Validate required fields
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !registration_id) {
+    // === INPUT VALIDATION ===
+    
+    // Validate razorpay_order_id format (starts with order_)
+    if (!razorpay_order_id || typeof razorpay_order_id !== 'string' || !razorpay_order_id.startsWith('order_')) {
       return new Response(
-        JSON.stringify({ error: 'Missing required payment verification fields' }),
+        JSON.stringify({ error: 'Invalid order ID format' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate razorpay_payment_id format (starts with pay_)
+    if (!razorpay_payment_id || typeof razorpay_payment_id !== 'string' || !razorpay_payment_id.startsWith('pay_')) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid payment ID format' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate razorpay_signature is a hex string
+    if (!razorpay_signature || typeof razorpay_signature !== 'string' || !/^[a-f0-9]{64}$/i.test(razorpay_signature)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid signature format' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate registration_id is a valid UUID
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!registration_id || typeof registration_id !== 'string' || !uuidRegex.test(registration_id)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid registration ID format' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     const keySecret = Deno.env.get('RAZORPAY_KEY_SECRET');
     if (!keySecret) {
-      console.error('Razorpay key secret not configured');
+      console.error('[VERIFY_PAYMENT] Razorpay key secret not configured');
       return new Response(
         JSON.stringify({ error: 'Payment gateway not configured' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    // Verify signature
+    // Verify signature using constant-time comparison
     const expectedSignature = await generateHmacSha256(
       `${razorpay_order_id}|${razorpay_payment_id}`,
       keySecret
     );
 
-    if (expectedSignature !== razorpay_signature) {
-      console.error('Signature verification failed');
+    if (!constantTimeEqual(expectedSignature, razorpay_signature)) {
+      console.error('[VERIFY_PAYMENT] Signature verification failed');
       return new Response(
-        JSON.stringify({ error: 'Payment verification failed - invalid signature' }),
+        JSON.stringify({ error: 'Payment verification failed' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    console.log('Signature verified successfully');
+    console.log('[VERIFY_PAYMENT] Signature verified successfully');
 
     // Initialize Supabase client
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey);
+
+    // === BUSINESS LOGIC VALIDATION ===
+    
+    // Verify the payment record exists and matches the order
+    const { data: paymentRecord, error: paymentLookupError } = await supabase
+      .from('payments')
+      .select('id, registration_id, status')
+      .eq('razorpay_order_id', razorpay_order_id)
+      .single();
+
+    if (paymentLookupError || !paymentRecord) {
+      console.error('[VERIFY_PAYMENT] Payment record not found for order:', razorpay_order_id);
+      return new Response(
+        JSON.stringify({ error: 'Payment record not found' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Verify registration_id matches the payment record
+    if (paymentRecord.registration_id !== registration_id) {
+      console.error('[VERIFY_PAYMENT] Registration ID mismatch');
+      return new Response(
+        JSON.stringify({ error: 'Invalid registration for this payment' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Check if already captured (idempotency)
+    if (paymentRecord.status === 'captured') {
+      // Already processed, return success
+      const { data: existingReg } = await supabase
+        .from('registrations')
+        .select('id, qr_code, event_id')
+        .eq('id', registration_id)
+        .single();
+
+      if (existingReg) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            registrationId: existingReg.id,
+            qrCode: existingReg.qr_code,
+            eventId: existingReg.event_id,
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
 
     // Update payment status
     const { error: paymentError } = await supabase
@@ -70,7 +161,7 @@ serve(async (req) => {
       .eq('razorpay_order_id', razorpay_order_id);
 
     if (paymentError) {
-      console.error('Error updating payment:', paymentError);
+      console.error('[VERIFY_PAYMENT] Payment update failed');
     }
 
     // Update registration payment status
@@ -78,29 +169,23 @@ serve(async (req) => {
       .from('registrations')
       .update({ payment_status: 'completed' })
       .eq('id', registration_id)
-      .select('id, qr_code, event_id')
+      .select('id, qr_code, event_id, ticket_id')
       .single();
 
     if (regError) {
-      console.error('Error updating registration:', regError);
+      console.error('[VERIFY_PAYMENT] Registration update failed');
       return new Response(
-        JSON.stringify({ error: 'Failed to update registration status' }),
+        JSON.stringify({ error: 'Failed to update registration' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     // Increment sold_count for the ticket
-    const { data: regData } = await supabase
-      .from('registrations')
-      .select('ticket_id')
-      .eq('id', registration_id)
-      .single();
-
-    if (regData?.ticket_id) {
-      await supabase.rpc('increment_ticket_sold_count', { ticket_uuid: regData.ticket_id });
+    if (registration?.ticket_id) {
+      await supabase.rpc('increment_ticket_sold_count', { ticket_uuid: registration.ticket_id });
     }
 
-    console.log('Payment verified and registration updated:', registration.id);
+    console.log('[VERIFY_PAYMENT] Payment verified and registration updated:', registration.id);
 
     return new Response(
       JSON.stringify({
@@ -112,9 +197,9 @@ serve(async (req) => {
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
-    console.error('Error verifying payment:', error);
+    console.error('[VERIFY_PAYMENT] Unexpected error');
     return new Response(
-      JSON.stringify({ error: 'Internal server error' }),
+      JSON.stringify({ error: 'Unable to process request. Please try again.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

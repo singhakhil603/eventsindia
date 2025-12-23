@@ -6,6 +6,12 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Valid currency codes for Razorpay
+const VALID_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'AUD', 'CAD', 'CNY', 'SEK', 'NZD', 'MXN', 'JPY'];
+
+// Maximum allowed amount (10 lakh INR)
+const MAX_AMOUNT = 1000000;
+
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -13,14 +19,42 @@ serve(async (req) => {
   }
 
   try {
-    const { ticketId, eventId, amount, currency = 'INR' } = await req.json();
+    const body = await req.json();
+    const { ticketId, eventId, amount, currency = 'INR' } = body;
     
-    console.log('Creating Razorpay order:', { ticketId, eventId, amount, currency });
+    console.log('[CREATE_ORDER] Request received:', { ticketId, eventId, amount, currency });
 
-    // Validate required fields
-    if (!ticketId || !eventId || !amount) {
+    // === INPUT VALIDATION ===
+    
+    // Validate ticketId is a valid UUID
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!ticketId || typeof ticketId !== 'string' || !uuidRegex.test(ticketId)) {
       return new Response(
-        JSON.stringify({ error: 'Missing required fields: ticketId, eventId, amount' }),
+        JSON.stringify({ error: 'Invalid ticket ID format' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate eventId is a valid UUID
+    if (!eventId || typeof eventId !== 'string' || !uuidRegex.test(eventId)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid event ID format' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate amount is a positive number within range
+    if (typeof amount !== 'number' || isNaN(amount) || amount <= 0 || amount > MAX_AMOUNT) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid amount. Must be a positive number up to 1,000,000' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate currency
+    if (!VALID_CURRENCIES.includes(currency)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid currency code' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -30,7 +64,7 @@ serve(async (req) => {
     const keySecret = Deno.env.get('RAZORPAY_KEY_SECRET');
 
     if (!keyId || !keySecret) {
-      console.error('Razorpay credentials not configured');
+      console.error('[CREATE_ORDER] Razorpay credentials not configured');
       return new Response(
         JSON.stringify({ error: 'Payment gateway not configured' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -55,10 +89,75 @@ serve(async (req) => {
     const { data: { user }, error: authError } = await supabase.auth.getUser(token);
     
     if (authError || !user) {
-      console.error('Auth error:', authError);
+      console.error('[CREATE_ORDER] Auth verification failed');
       return new Response(
         JSON.stringify({ error: 'Invalid authentication' }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // === BUSINESS LOGIC VALIDATION ===
+    
+    // Verify ticket exists, belongs to event, and price matches
+    const { data: ticket, error: ticketError } = await supabase
+      .from('tickets')
+      .select('id, price, event_id, quantity, sold_count')
+      .eq('id', ticketId)
+      .single();
+
+    if (ticketError || !ticket) {
+      console.error('[CREATE_ORDER] Ticket not found:', ticketId);
+      return new Response(
+        JSON.stringify({ error: 'Ticket not found' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate ticket belongs to the specified event
+    if (ticket.event_id !== eventId) {
+      console.error('[CREATE_ORDER] Ticket/event mismatch:', { ticketEventId: ticket.event_id, providedEventId: eventId });
+      return new Response(
+        JSON.stringify({ error: 'Ticket does not belong to this event' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Validate amount matches ticket price
+    if (Number(ticket.price) !== amount) {
+      console.error('[CREATE_ORDER] Price mismatch:', { ticketPrice: ticket.price, providedAmount: amount });
+      return new Response(
+        JSON.stringify({ error: 'Amount does not match ticket price' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Check ticket availability
+    if (ticket.quantity !== null && ticket.sold_count >= ticket.quantity) {
+      return new Response(
+        JSON.stringify({ error: 'Ticket sold out' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Verify event exists and is published
+    const { data: event, error: eventError } = await supabase
+      .from('events')
+      .select('id, status')
+      .eq('id', eventId)
+      .single();
+
+    if (eventError || !event) {
+      console.error('[CREATE_ORDER] Event not found:', eventId);
+      return new Response(
+        JSON.stringify({ error: 'Event not found' }),
+        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (event.status !== 'published') {
+      return new Response(
+        JSON.stringify({ error: 'Event is not available for registration' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
@@ -70,10 +169,26 @@ serve(async (req) => {
       .maybeSingle();
 
     if (profileError || !profile) {
-      console.error('Profile error:', profileError);
+      console.error('[CREATE_ORDER] Profile fetch failed');
       return new Response(
         JSON.stringify({ error: 'User profile not found' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Check for existing registration
+    const { data: existingReg } = await supabase
+      .from('registrations')
+      .select('id, payment_status')
+      .eq('event_id', eventId)
+      .eq('user_id', profile.id)
+      .eq('payment_status', 'completed')
+      .maybeSingle();
+
+    if (existingReg) {
+      return new Response(
+        JSON.stringify({ error: 'You are already registered for this event' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
@@ -89,7 +204,7 @@ serve(async (req) => {
       },
     };
 
-    console.log('Razorpay order request:', orderData);
+    console.log('[CREATE_ORDER] Creating Razorpay order');
 
     const razorpayResponse = await fetch('https://api.razorpay.com/v1/orders', {
       method: 'POST',
@@ -101,8 +216,7 @@ serve(async (req) => {
     });
 
     if (!razorpayResponse.ok) {
-      const errorText = await razorpayResponse.text();
-      console.error('Razorpay API error:', errorText);
+      console.error('[CREATE_ORDER] Razorpay API failed');
       return new Response(
         JSON.stringify({ error: 'Failed to create payment order' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -110,7 +224,7 @@ serve(async (req) => {
     }
 
     const order = await razorpayResponse.json();
-    console.log('Razorpay order created:', order.id);
+    console.log('[CREATE_ORDER] Razorpay order created:', order.id);
 
     // Generate unique QR code for registration
     const qrCode = `REG-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -129,7 +243,7 @@ serve(async (req) => {
       .single();
 
     if (regError) {
-      console.error('Registration error:', regError);
+      console.error('[CREATE_ORDER] Registration creation failed');
       return new Response(
         JSON.stringify({ error: 'Failed to create registration' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -147,7 +261,7 @@ serve(async (req) => {
       });
 
     if (paymentError) {
-      console.error('Payment record error:', paymentError);
+      console.error('[CREATE_ORDER] Payment record creation failed');
       // Don't fail the request, the webhook will handle this
     }
 
@@ -166,9 +280,9 @@ serve(async (req) => {
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
-    console.error('Error creating order:', error);
+    console.error('[CREATE_ORDER] Unexpected error');
     return new Response(
-      JSON.stringify({ error: 'Internal server error' }),
+      JSON.stringify({ error: 'Unable to process request. Please try again.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
