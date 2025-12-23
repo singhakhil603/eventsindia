@@ -392,6 +392,10 @@ export type Database = {
         Args: { ticket_uuid: string }
         Returns: undefined
       }
+      is_host_of_event_attendee: {
+        Args: { attendee_profile_id: string }
+        Returns: boolean
+      }
       is_own_profile: { Args: { profile_id: string }; Returns: boolean }
     }
     Enums: {
