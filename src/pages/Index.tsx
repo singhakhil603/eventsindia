@@ -334,7 +334,7 @@ const Index = () => {
                 <ArrowRight className="ml-2 h-5 w-5" />
               </Link>
             </Button>
-            <Button size="lg" variant="outline" asChild className="border-primary-foreground/30 text-base text-primary-foreground hover:bg-primary-foreground/10">
+            <Button size="lg" variant="outline" asChild className="border-primary-foreground/30 bg-card text-foreground hover:bg-card/90 text-base">
               <Link to="/events">Browse Events</Link>
             </Button>
           </div>
