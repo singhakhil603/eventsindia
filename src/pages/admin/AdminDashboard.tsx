@@ -6,8 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, LogOut, Calendar, Users, DollarSign, TrendingUp, Eye } from "lucide-react";
+import { Loader2, LogOut, Calendar, Users, DollarSign, TrendingUp, Eye, KeyRound } from "lucide-react";
 import { format } from "date-fns";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "sonner";
 
 interface EventWithStats {
   id: string;
@@ -18,17 +23,29 @@ interface EventWithStats {
   location_type: string;
   status: string;
   category: string | null;
+  host_id: string;
   host_name: string | null;
   total_registrations: number;
   checked_in_count: number;
   total_revenue: number;
 }
 
+interface HostProfile {
+  id: string;
+  name: string | null;
+  email: string | null;
+}
+
 export default function AdminDashboard() {
-  const { isAdminAuthenticated, adminLogout } = useAdminAuth();
+  const { isAdminAuthenticated, adminLogout, adminRole, hostId } = useAdminAuth();
   const navigate = useNavigate();
   const [events, setEvents] = useState<EventWithStats[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [hosts, setHosts] = useState<HostProfile[]>([]);
+  const [selectedHostId, setSelectedHostId] = useState<string>("");
+  const [newHostPassword, setNewHostPassword] = useState("");
+  const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
 
   useEffect(() => {
     if (!isAdminAuthenticated) {
@@ -36,18 +53,45 @@ export default function AdminDashboard() {
       return;
     }
     fetchEvents();
-  }, [isAdminAuthenticated, navigate]);
+    if (adminRole === "admin") {
+      fetchHosts();
+    }
+  }, [isAdminAuthenticated, navigate, adminRole]);
+
+  const fetchHosts = async () => {
+    // Get all unique host IDs from events
+    const { data: eventsData } = await supabase
+      .from("events")
+      .select("host_id");
+    
+    const uniqueHostIds = [...new Set(eventsData?.map(e => e.host_id) || [])];
+    
+    if (uniqueHostIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, name, email")
+        .in("id", uniqueHostIds);
+      
+      setHosts(profiles || []);
+    }
+  };
 
   const fetchEvents = async () => {
     try {
-      // Fetch all events with host info
-      const { data: eventsData, error: eventsError } = await supabase
+      // Fetch events - filter by host_id if logged in as host
+      let eventsQuery = supabase
         .from("events")
         .select(`
           id, title, start_date, end_date, location, location_type, status, category,
           host_id
         `)
         .order("start_date", { ascending: false });
+
+      if (adminRole === "host" && hostId) {
+        eventsQuery = eventsQuery.eq("host_id", hostId);
+      }
+
+      const { data: eventsData, error: eventsError } = await eventsQuery;
 
       if (eventsError) throw eventsError;
 
@@ -74,8 +118,6 @@ export default function AdminDashboard() {
       const { data: regData } = await supabase
         .from("registrations")
         .select("id, event_id");
-
-      const regEventMap = new Map(regData?.map(r => [r.id, r.event_id]) || []);
 
       // Build stats per event
       const eventStats = eventsData?.map(event => {
@@ -107,6 +149,36 @@ export default function AdminDashboard() {
   const handleLogout = () => {
     adminLogout();
     navigate("/admin");
+  };
+
+  const handleSetHostPassword = async () => {
+    if (!selectedHostId || !newHostPassword) {
+      toast.error("Please select a host and enter a password");
+      return;
+    }
+
+    setIsSavingPassword(true);
+    try {
+      // Use upsert to set or update the password
+      const { error } = await supabase
+        .from("host_passwords")
+        .upsert({
+          host_id: selectedHostId,
+          password: newHostPassword,
+        }, { onConflict: "host_id" });
+
+      if (error) throw error;
+
+      toast.success("Host password set successfully");
+      setIsPasswordDialogOpen(false);
+      setSelectedHostId("");
+      setNewHostPassword("");
+    } catch (error) {
+      console.error("Error setting host password:", error);
+      toast.error("Failed to set host password");
+    } finally {
+      setIsSavingPassword(false);
+    }
   };
 
   const now = new Date();
@@ -177,11 +249,77 @@ export default function AdminDashboard() {
     <div className="min-h-screen bg-background">
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4 flex justify-between items-center">
-          <h1 className="text-xl font-bold">Admin Dashboard</h1>
-          <Button variant="ghost" size="sm" onClick={handleLogout}>
-            <LogOut className="h-4 w-4 mr-2" />
-            Logout
-          </Button>
+          <div>
+            <h1 className="text-xl font-bold">Admin Dashboard</h1>
+            <p className="text-sm text-muted-foreground">
+              {adminRole === "admin" ? "Full Access" : "Host View"}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {adminRole === "admin" && (
+              <Dialog open={isPasswordDialogOpen} onOpenChange={setIsPasswordDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    <KeyRound className="h-4 w-4 mr-2" />
+                    Set Host Password
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Set Host Password</DialogTitle>
+                    <DialogDescription>
+                      Create a password for a host to access only their events
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="host">Select Host</Label>
+                      <Select value={selectedHostId} onValueChange={setSelectedHostId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select a host" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {hosts.map((host) => (
+                            <SelectItem key={host.id} value={host.id}>
+                              {host.name || host.email || "Unknown Host"}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="password">Password</Label>
+                      <Input
+                        id="password"
+                        type="text"
+                        placeholder="Enter password for this host"
+                        value={newHostPassword}
+                        onChange={(e) => setNewHostPassword(e.target.value)}
+                      />
+                    </div>
+                    <Button 
+                      onClick={handleSetHostPassword} 
+                      className="w-full"
+                      disabled={isSavingPassword}
+                    >
+                      {isSavingPassword ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        "Set Password"
+                      )}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
+            <Button variant="ghost" size="sm" onClick={handleLogout}>
+              <LogOut className="h-4 w-4 mr-2" />
+              Logout
+            </Button>
+          </div>
         </div>
       </header>
 
