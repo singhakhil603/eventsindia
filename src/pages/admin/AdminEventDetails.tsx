@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, ArrowLeft, MapPin, Calendar, User, Check, X } from "lucide-react";
+import { Loader2, ArrowLeft, MapPin, Calendar, User, Check, X, Download, UserCheck } from "lucide-react";
 import { format } from "date-fns";
+import { toast } from "sonner";
 
 interface Registration {
   id: string;
@@ -54,6 +55,7 @@ export default function AdminEventDetails() {
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [tickets, setTickets] = useState<TicketStats[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [checkingIn, setCheckingIn] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAdminAuthenticated) {
@@ -162,6 +164,80 @@ export default function AdminEventDetails() {
     }
   };
 
+  const handleManualCheckIn = async (registrationId: string, currentStatus: boolean) => {
+    setCheckingIn(registrationId);
+    try {
+      const { error } = await supabase
+        .from("registrations")
+        .update({
+          checked_in: !currentStatus,
+          checked_in_at: !currentStatus ? new Date().toISOString() : null,
+        })
+        .eq("id", registrationId);
+
+      if (error) throw error;
+
+      // Update local state
+      setRegistrations(prev =>
+        prev.map(r =>
+          r.id === registrationId
+            ? { ...r, checked_in: !currentStatus, checked_in_at: !currentStatus ? new Date().toISOString() : null }
+            : r
+        )
+      );
+
+      toast.success(!currentStatus ? "Checked in successfully" : "Check-in reverted");
+    } catch (error) {
+      console.error("Error updating check-in:", error);
+      toast.error("Failed to update check-in status");
+    } finally {
+      setCheckingIn(null);
+    }
+  };
+
+  const exportToCSV = () => {
+    const headers = [
+      "Name",
+      "Email",
+      "Ticket Type",
+      "Ticket Price",
+      "Purchase Date",
+      "Payment Status",
+      "Checked In",
+      "Check-in Time",
+      "QR Code"
+    ];
+
+    const rows = registrations.map(reg => [
+      reg.user_name || "Guest",
+      reg.user_email || "N/A",
+      reg.ticket_name || "N/A",
+      `₹${reg.ticket_price}`,
+      format(new Date(reg.created_at), "yyyy-MM-dd HH:mm"),
+      reg.payment_status,
+      reg.checked_in ? "Yes" : "No",
+      reg.checked_in_at ? format(new Date(reg.checked_in_at), "yyyy-MM-dd HH:mm") : "N/A",
+      reg.qr_code
+    ]);
+
+    const csvContent = [
+      headers.join(","),
+      ...rows.map(row => row.map(cell => `"${cell}"`).join(","))
+    ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `${event?.title || "event"}_registrations.csv`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    toast.success("CSV exported successfully");
+  };
+
   if (!isAdminAuthenticated) return null;
 
   if (isLoading) {
@@ -198,8 +274,16 @@ export default function AdminEventDetails() {
               Back to Dashboard
             </Link>
           </Button>
-          <h1 className="text-2xl font-bold">{event.title}</h1>
-          <p className="text-muted-foreground">{event.category}</p>
+          <div className="flex justify-between items-start">
+            <div>
+              <h1 className="text-2xl font-bold">{event.title}</h1>
+              <p className="text-muted-foreground">{event.category}</p>
+            </div>
+            <Button onClick={exportToCSV} variant="outline">
+              <Download className="h-4 w-4 mr-2" />
+              Export CSV
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -349,9 +433,26 @@ export default function AdminEventDetails() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Button variant="ghost" size="sm" asChild>
-                            <Link to={`/admin/users/${reg.user_id}`}>View User</Link>
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant={reg.checked_in ? "outline" : "default"}
+                              size="sm"
+                              onClick={() => handleManualCheckIn(reg.id, reg.checked_in)}
+                              disabled={checkingIn === reg.id || reg.payment_status !== "completed"}
+                            >
+                              {checkingIn === reg.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <>
+                                  <UserCheck className="h-4 w-4 mr-1" />
+                                  {reg.checked_in ? "Undo" : "Check In"}
+                                </>
+                              )}
+                            </Button>
+                            <Button variant="ghost" size="sm" asChild>
+                              <Link to={`/admin/users/${reg.user_id}`}>View</Link>
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
