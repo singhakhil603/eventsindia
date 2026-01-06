@@ -256,6 +256,12 @@ export default function AdminDashboard() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Button size="sm" asChild>
+              <Link to="/admin/create-event">
+                <Calendar className="h-4 w-4 mr-2" />
+                Create Event
+              </Link>
+            </Button>
             {adminRole === "admin" && (
               <Dialog open={isPasswordDialogOpen} onOpenChange={setIsPasswordDialogOpen}>
                 <DialogTrigger asChild>
