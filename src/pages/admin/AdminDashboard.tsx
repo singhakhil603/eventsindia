@@ -1,0 +1,294 @@
+import { useEffect, useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, LogOut, Calendar, Users, DollarSign, TrendingUp, Eye } from "lucide-react";
+import { format } from "date-fns";
+
+interface EventWithStats {
+  id: string;
+  title: string;
+  start_date: string;
+  end_date: string | null;
+  location: string | null;
+  location_type: string;
+  status: string;
+  category: string | null;
+  host_name: string | null;
+  total_registrations: number;
+  checked_in_count: number;
+  total_revenue: number;
+}
+
+export default function AdminDashboard() {
+  const { isAdminAuthenticated, adminLogout } = useAdminAuth();
+  const navigate = useNavigate();
+  const [events, setEvents] = useState<EventWithStats[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    if (!isAdminAuthenticated) {
+      navigate("/admin");
+      return;
+    }
+    fetchEvents();
+  }, [isAdminAuthenticated, navigate]);
+
+  const fetchEvents = async () => {
+    try {
+      // Fetch all events with host info
+      const { data: eventsData, error: eventsError } = await supabase
+        .from("events")
+        .select(`
+          id, title, start_date, end_date, location, location_type, status, category,
+          host_id
+        `)
+        .order("start_date", { ascending: false });
+
+      if (eventsError) throw eventsError;
+
+      // Get host profiles
+      const hostIds = [...new Set(eventsData?.map(e => e.host_id) || [])];
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, name")
+        .in("id", hostIds);
+
+      const profileMap = new Map(profiles?.map(p => [p.id, p.name]) || []);
+
+      // Get registrations for each event
+      const { data: registrations } = await supabase
+        .from("registrations")
+        .select("event_id, checked_in, payment_status");
+
+      // Get payments
+      const { data: payments } = await supabase
+        .from("payments")
+        .select("registration_id, amount, status");
+
+      // Get registration IDs for payment mapping
+      const { data: regData } = await supabase
+        .from("registrations")
+        .select("id, event_id");
+
+      const regEventMap = new Map(regData?.map(r => [r.id, r.event_id]) || []);
+
+      // Build stats per event
+      const eventStats = eventsData?.map(event => {
+        const eventRegs = registrations?.filter(r => r.event_id === event.id && r.payment_status === "completed") || [];
+        const checkedIn = eventRegs.filter(r => r.checked_in).length;
+        
+        // Calculate revenue - use payment status from payments table
+        const eventRegIds = regData?.filter(r => r.event_id === event.id).map(r => r.id) || [];
+        const eventPayments = payments?.filter(p => eventRegIds.includes(p.registration_id) && (p.status === "captured" || p.status === "created")) || [];
+        const revenue = eventPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+        return {
+          ...event,
+          host_name: profileMap.get(event.host_id) || "Unknown",
+          total_registrations: eventRegs.length,
+          checked_in_count: checkedIn,
+          total_revenue: revenue,
+        };
+      }) || [];
+
+      setEvents(eventStats);
+    } catch (error) {
+      console.error("Error fetching events:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    adminLogout();
+    navigate("/admin");
+  };
+
+  const now = new Date();
+  const upcomingEvents = events.filter(e => new Date(e.start_date) > now);
+  const currentEvents = events.filter(e => {
+    const start = new Date(e.start_date);
+    const end = e.end_date ? new Date(e.end_date) : start;
+    return start <= now && end >= now;
+  });
+  const pastEvents = events.filter(e => {
+    const end = e.end_date ? new Date(e.end_date) : new Date(e.start_date);
+    return end < now;
+  });
+
+  const totalRevenue = events.reduce((sum, e) => sum + e.total_revenue, 0);
+  const totalRegistrations = events.reduce((sum, e) => sum + e.total_registrations, 0);
+  const totalCheckedIn = events.reduce((sum, e) => sum + e.checked_in_count, 0);
+
+  if (!isAdminAuthenticated) return null;
+
+  const EventCard = ({ event }: { event: EventWithStats }) => {
+    const attendanceRate = event.total_registrations > 0 
+      ? Math.round((event.checked_in_count / event.total_registrations) * 100) 
+      : 0;
+
+    return (
+      <Card className="hover:shadow-md transition-shadow">
+        <CardHeader className="pb-2">
+          <div className="flex justify-between items-start">
+            <div className="space-y-1">
+              <CardTitle className="text-lg">{event.title}</CardTitle>
+              <CardDescription>
+                {format(new Date(event.start_date), "PPP")} • {event.host_name}
+              </CardDescription>
+            </div>
+            <Badge variant={event.status === "published" ? "default" : "secondary"}>
+              {event.status}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-3 gap-4 mb-4">
+            <div className="text-center">
+              <p className="text-2xl font-bold">{event.total_registrations}</p>
+              <p className="text-xs text-muted-foreground">Registrations</p>
+            </div>
+            <div className="text-center">
+              <p className="text-2xl font-bold">{attendanceRate}%</p>
+              <p className="text-xs text-muted-foreground">Attendance</p>
+            </div>
+            <div className="text-center">
+              <p className="text-2xl font-bold">₹{event.total_revenue.toLocaleString()}</p>
+              <p className="text-xs text-muted-foreground">Revenue</p>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" className="w-full" asChild>
+            <Link to={`/admin/events/${event.id}`}>
+              <Eye className="h-4 w-4 mr-2" />
+              View Details
+            </Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="border-b bg-card">
+        <div className="container mx-auto px-4 py-4 flex justify-between items-center">
+          <h1 className="text-xl font-bold">Admin Dashboard</h1>
+          <Button variant="ghost" size="sm" onClick={handleLogout}>
+            <LogOut className="h-4 w-4 mr-2" />
+            Logout
+          </Button>
+        </div>
+      </header>
+
+      <main className="container mx-auto px-4 py-8">
+        {isLoading ? (
+          <div className="flex justify-center py-12">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </div>
+        ) : (
+          <>
+            {/* Stats Overview */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2 bg-primary/10 rounded-lg">
+                      <Calendar className="h-6 w-6 text-primary" />
+                    </div>
+                    <div>
+                      <p className="text-2xl font-bold">{events.length}</p>
+                      <p className="text-sm text-muted-foreground">Total Events</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2 bg-green-500/10 rounded-lg">
+                      <Users className="h-6 w-6 text-green-500" />
+                    </div>
+                    <div>
+                      <p className="text-2xl font-bold">{totalRegistrations}</p>
+                      <p className="text-sm text-muted-foreground">Total Registrations</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2 bg-blue-500/10 rounded-lg">
+                      <TrendingUp className="h-6 w-6 text-blue-500" />
+                    </div>
+                    <div>
+                      <p className="text-2xl font-bold">{totalCheckedIn}</p>
+                      <p className="text-sm text-muted-foreground">Total Attended</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="pt-6">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2 bg-yellow-500/10 rounded-lg">
+                      <DollarSign className="h-6 w-6 text-yellow-500" />
+                    </div>
+                    <div>
+                      <p className="text-2xl font-bold">₹{totalRevenue.toLocaleString()}</p>
+                      <p className="text-sm text-muted-foreground">Total Revenue</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Events Tabs */}
+            <Tabs defaultValue="upcoming" className="space-y-4">
+              <TabsList>
+                <TabsTrigger value="upcoming">Upcoming ({upcomingEvents.length})</TabsTrigger>
+                <TabsTrigger value="current">Current ({currentEvents.length})</TabsTrigger>
+                <TabsTrigger value="past">Past ({pastEvents.length})</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="upcoming">
+                {upcomingEvents.length === 0 ? (
+                  <Card><CardContent className="py-8 text-center text-muted-foreground">No upcoming events</CardContent></Card>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {upcomingEvents.map(event => <EventCard key={event.id} event={event} />)}
+                  </div>
+                )}
+              </TabsContent>
+
+              <TabsContent value="current">
+                {currentEvents.length === 0 ? (
+                  <Card><CardContent className="py-8 text-center text-muted-foreground">No current events</CardContent></Card>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {currentEvents.map(event => <EventCard key={event.id} event={event} />)}
+                  </div>
+                )}
+              </TabsContent>
+
+              <TabsContent value="past">
+                {pastEvents.length === 0 ? (
+                  <Card><CardContent className="py-8 text-center text-muted-foreground">No past events</CardContent></Card>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {pastEvents.map(event => <EventCard key={event.id} event={event} />)}
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
