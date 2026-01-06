@@ -16,6 +16,7 @@ export interface EventCardProps {
   price: number;
   isFree: boolean;
   attendeeCount?: number;
+  hostName?: string;
 }
 
 const EventCard = ({
@@ -30,6 +31,7 @@ const EventCard = ({
   price,
   isFree,
   attendeeCount = 0,
+  hostName,
 }: EventCardProps) => {
   return (
     <Link to={`/events/${id}`}>
@@ -85,9 +87,14 @@ const EventCard = ({
           </div>
         </CardContent>
         <CardFooter className="border-t border-border px-4 py-3">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Users className="h-4 w-4" />
-            <span>{attendeeCount} attending</span>
+          <div className="flex items-center justify-between w-full text-sm text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              <span>{attendeeCount} attending</span>
+            </div>
+            {hostName && (
+              <span className="truncate text-xs">by {hostName}</span>
+            )}
           </div>
         </CardFooter>
       </Card>

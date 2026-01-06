@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Calendar,
@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -30,10 +30,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import Layout from "@/components/layout/Layout";
 import { categories } from "@/lib/categories";
 import { useToast } from "@/hooks/use-toast";
-import { useAuth } from "@/hooks/useAuth";
+import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -57,9 +56,16 @@ interface FormErrors {
   startDate?: string;
   startTime?: string;
   ticketPrice?: string;
+  hostId?: string;
 }
 
-const CreateEvent = () => {
+interface HostProfile {
+  id: string;
+  name: string | null;
+  email: string | null;
+}
+
+export default function AdminCreateEvent() {
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [publishImmediately, setPublishImmediately] = useState(false);
@@ -67,9 +73,10 @@ const CreateEvent = () => {
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string>("");
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+  const [hosts, setHosts] = useState<HostProfile[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { isAdminAuthenticated, adminRole, hostId: adminHostId } = useAdminAuth();
   const navigate = useNavigate();
 
   // Form state
@@ -88,11 +95,34 @@ const CreateEvent = () => {
     ticketType: "free" as TicketType,
     ticketPrice: "",
     ticketQuantity: "",
+    hostId: "",
   });
+
+  useEffect(() => {
+    if (!isAdminAuthenticated) {
+      navigate("/admin");
+      return;
+    }
+    
+    // If host, set hostId automatically
+    if (adminRole === "host" && adminHostId) {
+      setFormData(prev => ({ ...prev, hostId: adminHostId }));
+    } else {
+      // Fetch hosts for admin to select
+      fetchHosts();
+    }
+  }, [isAdminAuthenticated, navigate, adminRole, adminHostId]);
+
+  const fetchHosts = async () => {
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, name, email")
+      .order("name");
+    setHosts(profiles || []);
+  };
 
   const updateFormData = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    // Clear error when user starts typing
     if (errors[field as keyof FormErrors]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
@@ -101,7 +131,6 @@ const CreateEvent = () => {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      // Validate file type
       if (!file.type.startsWith("image/")) {
         toast({
           title: "Invalid file type",
@@ -111,7 +140,6 @@ const CreateEvent = () => {
         return;
       }
 
-      // Validate file size (max 5MB)
       if (file.size > 5 * 1024 * 1024) {
         toast({
           title: "File too large",
@@ -122,7 +150,6 @@ const CreateEvent = () => {
       }
 
       setBannerFile(file);
-      // Create preview URL
       const previewUrl = URL.createObjectURL(file);
       setBannerPreview(previewUrl);
     }
@@ -140,12 +167,12 @@ const CreateEvent = () => {
   };
 
   const uploadBanner = async (): Promise<string | null> => {
-    if (!bannerFile || !user) return null;
+    if (!bannerFile) return null;
 
     setIsUploadingBanner(true);
     try {
       const fileExt = bannerFile.name.split(".").pop();
-      const fileName = `${user.id}/${Date.now()}.${fileExt}`;
+      const fileName = `admin/${Date.now()}.${fileExt}`;
 
       const { error: uploadError } = await supabase.storage
         .from("event-banners")
@@ -162,7 +189,7 @@ const CreateEvent = () => {
       console.error("Error uploading banner:", error);
       toast({
         title: "Upload Failed",
-        description: "Failed to upload banner image. Event will be created without a banner.",
+        description: "Failed to upload banner image.",
         variant: "destructive",
       });
       return null;
@@ -187,6 +214,9 @@ const CreateEvent = () => {
       }
       if (!formData.category) {
         newErrors.category = "Please select a category";
+      }
+      if (adminRole === "admin" && !formData.hostId) {
+        newErrors.hostId = "Please select a host";
       }
     }
 
@@ -232,63 +262,25 @@ const CreateEvent = () => {
   const handleSubmit = async () => {
     if (!validateStep(currentStep)) return;
 
-    if (!user) {
+    const hostIdToUse = adminRole === "host" ? adminHostId : formData.hostId;
+    if (!hostIdToUse) {
       toast({
-        title: "Authentication Required",
-        description: "Please sign in to create an event.",
+        title: "Error",
+        description: "No host selected.",
         variant: "destructive",
       });
-      navigate("/auth/login");
       return;
     }
 
     setIsSubmitting(true);
 
     try {
-      // Get the user's profile ID
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      if (profileError) {
-        console.error("Profile fetch error:", profileError);
-        throw new Error("Error fetching your profile. Please try again.");
-      }
-
-      if (!profile) {
-        // Profile doesn't exist, create it
-        const { data: newProfile, error: createError } = await supabase
-          .from("profiles")
-          .insert({
-            user_id: user.id,
-            email: user.email,
-            name: user.user_metadata?.name || user.email?.split("@")[0] || "User",
-          })
-          .select("id")
-          .single();
-
-        if (createError || !newProfile) {
-          console.error("Profile creation error:", createError);
-          throw new Error("Could not create your profile. Please try logging in again.");
-        }
-
-        Object.assign(profile || {}, newProfile);
-      }
-
-      const profileId = profile?.id || (profile as any)?.id;
-
-      // Upload banner if selected
       const bannerUrl = await uploadBanner();
-
-      // Combine date and time
       const startDateTime = new Date(`${formData.startDate}T${formData.startTime}`).toISOString();
       const endDateTime = formData.endDate && formData.endTime 
         ? new Date(`${formData.endDate}T${formData.endTime}`).toISOString() 
         : null;
 
-      // Create the event
       const { data: event, error: eventError } = await supabase
         .from("events")
         .insert({
@@ -301,7 +293,7 @@ const CreateEvent = () => {
           meeting_link: formData.meetingLink.trim() || null,
           start_date: startDateTime,
           end_date: endDateTime,
-          host_id: profileId,
+          host_id: hostIdToUse,
           status: publishImmediately ? "published" as EventStatus : "draft" as EventStatus,
           banner_url: bannerUrl,
         })
@@ -310,7 +302,6 @@ const CreateEvent = () => {
 
       if (eventError) throw eventError;
 
-      // Create the ticket
       const ticketPrice = formData.ticketType === "paid" ? parseFloat(formData.ticketPrice) : 0;
       const ticketQuantity = formData.ticketQuantity ? parseInt(formData.ticketQuantity) : null;
 
@@ -336,7 +327,7 @@ const CreateEvent = () => {
           : "Your event has been saved as a draft.",
       });
 
-      navigate(`/events/${event.id}`);
+      navigate("/admin/dashboard");
     } catch (error: any) {
       console.error("Error creating event:", error);
       toast({
@@ -349,20 +340,26 @@ const CreateEvent = () => {
     }
   };
 
-  return (
-    <Layout>
-      <div className="container max-w-4xl py-8">
-        <Button variant="ghost" size="sm" asChild className="mb-6">
-          <Link to="/">
-            <ChevronLeft className="mr-1 h-4 w-4" />
-            Back to Home
-          </Link>
-        </Button>
+  if (!isAdminAuthenticated) return null;
 
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="border-b bg-card">
+        <div className="container mx-auto px-4 py-4">
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/admin/dashboard">
+              <ChevronLeft className="mr-1 h-4 w-4" />
+              Back to Dashboard
+            </Link>
+          </Button>
+        </div>
+      </header>
+
+      <main className="container mx-auto max-w-4xl px-4 py-8">
         <div className="mb-8">
           <h1 className="font-serif text-3xl font-bold text-foreground">Create a New Event</h1>
           <p className="mt-2 text-muted-foreground">
-            Fill in the details to publish your event
+            Fill in the details to create an event
           </p>
         </div>
 
@@ -411,6 +408,30 @@ const CreateEvent = () => {
             {/* Step 1: Basic Info */}
             {currentStep === 1 && (
               <div className="space-y-6">
+                {adminRole === "admin" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="hostId">Event Host *</Label>
+                    <Select
+                      value={formData.hostId}
+                      onValueChange={(value) => updateFormData("hostId", value)}
+                    >
+                      <SelectTrigger className={errors.hostId ? "border-destructive" : ""}>
+                        <SelectValue placeholder="Select a host" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {hosts.map((host) => (
+                          <SelectItem key={host.id} value={host.id}>
+                            {host.name || host.email || "Unknown Host"}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {errors.hostId && (
+                      <p className="text-sm text-destructive">{errors.hostId}</p>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-2">
                   <Label htmlFor="title">Event Title *</Label>
                   <Input
@@ -502,7 +523,7 @@ const CreateEvent = () => {
                       }`}
                     >
                       <RadioGroupItem value="subscription" id="subscription" className="sr-only" />
-                      <Ticket className="h-6 w-6 text-primary" />
+                      <IndianRupee className="h-6 w-6 text-primary" />
                       <span className="text-sm font-medium">Subscription</span>
                     </Label>
                   </RadioGroup>
@@ -580,14 +601,14 @@ const CreateEvent = () => {
                     <Label htmlFor="meetingLink">Meeting Link</Label>
                     <Input
                       id="meetingLink"
-                      placeholder="https://zoom.us/j/..."
+                      placeholder="Enter the meeting link (Zoom, Google Meet, etc.)"
                       value={formData.meetingLink}
                       onChange={(e) => updateFormData("meetingLink", e.target.value)}
                     />
                   </div>
                 )}
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="startDate">Start Date *</Label>
                     <Input
@@ -616,9 +637,9 @@ const CreateEvent = () => {
                   </div>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="endDate">End Date</Label>
+                    <Label htmlFor="endDate">End Date (Optional)</Label>
                     <Input
                       id="endDate"
                       type="date"
@@ -627,7 +648,7 @@ const CreateEvent = () => {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="endTime">End Time</Label>
+                    <Label htmlFor="endTime">End Time (Optional)</Label>
                     <Input
                       id="endTime"
                       type="time"
@@ -660,7 +681,7 @@ const CreateEvent = () => {
                       <RadioGroupItem value="free" id="free" className="sr-only" />
                       <Ticket className="h-8 w-8 text-primary" />
                       <span className="text-lg font-medium">Free Event</span>
-                      <span className="text-sm text-muted-foreground">No payment required</span>
+                      <span className="text-sm text-muted-foreground">No charge for attendees</span>
                     </Label>
                     <Label
                       htmlFor="paid"
@@ -673,43 +694,41 @@ const CreateEvent = () => {
                       <RadioGroupItem value="paid" id="paid" className="sr-only" />
                       <IndianRupee className="h-8 w-8 text-primary" />
                       <span className="text-lg font-medium">Paid Event</span>
-                      <span className="text-sm text-muted-foreground">Set your ticket price</span>
+                      <span className="text-sm text-muted-foreground">Charge for tickets</span>
                     </Label>
                   </RadioGroup>
                 </div>
 
                 {formData.ticketType === "paid" && (
-                  <div className="space-y-4 rounded-lg border border-border bg-card p-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="ticketPrice">Ticket Price (₹) *</Label>
-                      <div className="relative">
-                        <IndianRupee className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          id="ticketPrice"
-                          type="number"
-                          placeholder="499"
-                          value={formData.ticketPrice}
-                          onChange={(e) => updateFormData("ticketPrice", e.target.value)}
-                          className={`pl-10 ${errors.ticketPrice ? "border-destructive" : ""}`}
-                        />
-                      </div>
-                      {errors.ticketPrice && (
-                        <p className="text-sm text-destructive">{errors.ticketPrice}</p>
-                      )}
+                  <div className="space-y-2">
+                    <Label htmlFor="ticketPrice">Ticket Price (₹) *</Label>
+                    <div className="relative">
+                      <IndianRupee className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="ticketPrice"
+                        type="number"
+                        placeholder="0"
+                        value={formData.ticketPrice}
+                        onChange={(e) => updateFormData("ticketPrice", e.target.value)}
+                        className={`pl-10 ${errors.ticketPrice ? "border-destructive" : ""}`}
+                      />
                     </div>
+                    {errors.ticketPrice && (
+                      <p className="text-sm text-destructive">{errors.ticketPrice}</p>
+                    )}
                   </div>
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="ticketQuantity">Number of Tickets Available</Label>
+                  <Label htmlFor="ticketQuantity">Ticket Quantity (Optional)</Label>
                   <Input
                     id="ticketQuantity"
                     type="number"
-                    placeholder="Unlimited (leave empty)"
+                    placeholder="Leave empty for unlimited"
                     value={formData.ticketQuantity}
                     onChange={(e) => updateFormData("ticketQuantity", e.target.value)}
                   />
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-sm text-muted-foreground">
                     Leave empty for unlimited tickets
                   </p>
                 </div>
@@ -721,156 +740,99 @@ const CreateEvent = () => {
               <div className="space-y-6">
                 <div className="space-y-2">
                   <Label>Event Banner</Label>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileSelect}
-                    className="hidden"
-                  />
+                  <p className="text-sm text-muted-foreground">
+                    Upload a banner image for your event (recommended: 1920x1080)
+                  </p>
                   
                   {bannerPreview ? (
-                    <div className="relative rounded-lg overflow-hidden">
+                    <div className="relative">
                       <img
                         src={bannerPreview}
                         alt="Banner preview"
-                        className="w-full h-64 object-cover"
+                        className="h-48 w-full rounded-lg object-cover"
                       />
                       <Button
+                        type="button"
                         variant="destructive"
                         size="icon"
-                        className="absolute top-2 right-2"
+                        className="absolute right-2 top-2"
                         onClick={removeBanner}
                       >
                         <X className="h-4 w-4" />
                       </Button>
                     </div>
                   ) : (
-                    <div 
+                    <div
+                      className="flex h-48 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/50 transition-colors hover:border-primary hover:bg-muted"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/20 p-12 transition-colors hover:border-primary cursor-pointer"
                     >
-                      <Upload className="mb-4 h-12 w-12 text-muted-foreground" />
-                      <p className="mb-2 text-sm font-medium text-foreground">
-                        Drop your image here, or click to browse
+                      <Upload className="mb-2 h-10 w-10 text-muted-foreground" />
+                      <p className="text-sm text-muted-foreground">
+                        Click to upload or drag and drop
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Recommended size: 1920x1080px (16:9) • Max 5MB
+                        PNG, JPG up to 5MB
                       </p>
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        className="mt-4"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          fileInputRef.current?.click();
-                        }}
-                      >
-                        Choose File
-                      </Button>
                     </div>
                   )}
+                  
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleFileSelect}
+                  />
                 </div>
 
-                <Card className="bg-accent/30">
-                  <CardHeader>
-                    <CardTitle className="text-lg">Event Preview</CardTitle>
-                    <CardDescription>
-                      Review your event details before publishing
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Title:</span>
-                      <span className="font-medium">{formData.title || "Not set"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Category:</span>
-                      <span className="font-medium">{formData.category || "Not set"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Type:</span>
-                      <span className="font-medium capitalize">{formData.eventType}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Location:</span>
-                      <span className="font-medium capitalize">{formData.locationType}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Date:</span>
-                      <span className="font-medium">
-                        {formData.startDate && formData.startTime 
-                          ? new Date(`${formData.startDate}T${formData.startTime}`).toLocaleString()
-                          : "Not set"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Tickets:</span>
-                      <span className="font-medium">
-                        {formData.ticketType === "free"
-                          ? "Free"
-                          : `₹${formData.ticketPrice || 0}`}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Banner:</span>
-                      <span className="font-medium">
-                        {bannerFile ? bannerFile.name : "No banner"}
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <div className="flex items-start gap-2">
-                  <Checkbox 
-                    id="publish" 
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="publish"
                     checked={publishImmediately}
-                    onCheckedChange={(checked) => setPublishImmediately(checked as boolean)}
+                    onCheckedChange={(checked) => setPublishImmediately(checked === true)}
                   />
-                  <label htmlFor="publish" className="text-sm text-muted-foreground cursor-pointer">
-                    Publish immediately after creation
-                  </label>
+                  <Label htmlFor="publish" className="cursor-pointer">
+                    Publish event immediately
+                  </Label>
                 </div>
               </div>
             )}
+
+            {/* Navigation Buttons */}
+            <div className="mt-8 flex justify-between">
+              <Button
+                variant="outline"
+                onClick={prevStep}
+                disabled={currentStep === 1}
+              >
+                <ChevronLeft className="mr-2 h-4 w-4" />
+                Previous
+              </Button>
+
+              {currentStep < steps.length ? (
+                <Button onClick={nextStep}>
+                  Next
+                  <ChevronRight className="ml-2 h-4 w-4" />
+                </Button>
+              ) : (
+                <Button onClick={handleSubmit} disabled={isSubmitting || isUploadingBanner}>
+                  {isSubmitting || isUploadingBanner ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      {isUploadingBanner ? "Uploading..." : "Creating..."}
+                    </>
+                  ) : (
+                    <>
+                      <Check className="mr-2 h-4 w-4" />
+                      Create Event
+                    </>
+                  )}
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
-
-        {/* Navigation Buttons */}
-        <div className="mt-6 flex justify-between">
-          <Button
-            variant="outline"
-            onClick={prevStep}
-            disabled={currentStep === 1 || isSubmitting}
-          >
-            <ChevronLeft className="mr-1 h-4 w-4" />
-            Previous
-          </Button>
-
-          {currentStep < steps.length ? (
-            <Button onClick={nextStep}>
-              Next
-              <ChevronRight className="ml-1 h-4 w-4" />
-            </Button>
-          ) : (
-            <Button onClick={handleSubmit} disabled={isSubmitting || isUploadingBanner}>
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                  {isUploadingBanner ? "Uploading..." : "Creating..."}
-                </>
-              ) : (
-                <>
-                  <Check className="mr-1 h-4 w-4" />
-                  Create Event
-                </>
-              )}
-            </Button>
-          )}
-        </div>
-      </div>
-    </Layout>
+      </main>
+    </div>
   );
-};
-
-export default CreateEvent;
+}

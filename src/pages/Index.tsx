@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,13 +19,12 @@ import {
   Palette,
   Trophy,
   GraduationCap,
-  Loader2
 } from "lucide-react";
 import Layout from "@/components/layout/Layout";
 import EventCard from "@/components/events/EventCard";
 import CategoryCard from "@/components/events/CategoryCard";
 import { categories } from "@/lib/categories";
-import { supabase } from "@/integrations/supabase/client";
+import { sampleEvents, getHostById } from "@/lib/sampleData";
 import heroImage from "@/assets/hero-events.jpg";
 
 const iconMap: Record<string, typeof Music> = {
@@ -50,81 +49,11 @@ const colorMap: Record<string, string> = {
   education: "hsl(180, 60%, 45%)",
 };
 
-interface FeaturedEvent {
-  id: string;
-  title: string;
-  description: string | null;
-  banner_url: string | null;
-  start_date: string;
-  location: string | null;
-  location_type: string;
-  category: string | null;
-}
-
 const Index = () => {
-  const [featuredEvents, setFeaturedEvents] = useState<FeaturedEvent[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [ticketPrices, setTicketPrices] = useState<Record<string, number>>({});
-  const [attendeeCounts, setAttendeeCounts] = useState<Record<string, number>>({});
-
-  useEffect(() => {
-    const fetchFeaturedEvents = async () => {
-      setIsLoading(true);
-      
-      const { data: eventsData, error } = await supabase
-        .from("events")
-        .select("id, title, description, banner_url, start_date, location, location_type, category")
-        .eq("status", "published")
-        .order("start_date", { ascending: true })
-        .limit(4);
-      
-      if (error) {
-        console.error("Error fetching events:", error);
-        setIsLoading(false);
-        return;
-      }
-      
-      setFeaturedEvents(eventsData || []);
-      
-      // Fetch ticket prices
-      if (eventsData && eventsData.length > 0) {
-        const eventIds = eventsData.map(e => e.id);
-        const { data: ticketsData } = await supabase
-          .from("tickets")
-          .select("event_id, price")
-          .in("event_id", eventIds);
-        
-        if (ticketsData) {
-          const priceMap: Record<string, number> = {};
-          ticketsData.forEach(ticket => {
-            if (!priceMap[ticket.event_id] || ticket.price < priceMap[ticket.event_id]) {
-              priceMap[ticket.event_id] = ticket.price;
-            }
-          });
-          setTicketPrices(priceMap);
-        }
-        
-        // Fetch attendee counts (only completed registrations)
-        const { data: registrationsData } = await supabase
-          .from("registrations")
-          .select("event_id")
-          .in("event_id", eventIds)
-          .eq("payment_status", "completed");
-        
-        if (registrationsData) {
-          const countMap: Record<string, number> = {};
-          registrationsData.forEach(reg => {
-            countMap[reg.event_id] = (countMap[reg.event_id] || 0) + 1;
-          });
-          setAttendeeCounts(countMap);
-        }
-      }
-      
-      setIsLoading(false);
-    };
-    
-    fetchFeaturedEvents();
-  }, []);
+  // Use sample data - filter published events and take first 4
+  const featuredEvents = sampleEvents
+    .filter(e => e.status === "published")
+    .slice(0, 4);
 
   return (
     <Layout>
@@ -149,7 +78,7 @@ const Index = () => {
               <span className="text-primary"> Unforgettable</span> Events
             </h1>
             <p className="mb-8 text-lg text-muted-foreground md:text-xl">
-              India's premier platform for discovering local events, concerts, workshops, and meetups. Create, manage, and grow your events with powerful tools.
+              India's premier platform for discovering local events, concerts, workshops, and meetups. Find your next experience today.
             </p>
             
             <div className="flex flex-col gap-4 sm:flex-row">
@@ -157,12 +86,6 @@ const Index = () => {
                 <Link to="/events">
                   <Search className="mr-2 h-5 w-5" />
                   Explore Events
-                </Link>
-              </Button>
-              <Button size="lg" variant="outline" asChild className="text-base">
-                <Link to="/create-event">
-                  <Calendar className="mr-2 h-5 w-5" />
-                  Host an Event
                 </Link>
               </Button>
             </div>
@@ -201,41 +124,32 @@ const Index = () => {
             </Button>
           </div>
           
-          {isLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
-          ) : featuredEvents.length > 0 ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {featuredEvents.map((event) => {
-                const price = ticketPrices[event.id] || 0;
-                const isFree = price === 0;
-                return (
-                  <EventCard
-                    key={event.id}
-                    id={event.id}
-                    title={event.title}
-                    description={event.description || ""}
-                    bannerUrl={event.banner_url || "https://images.unsplash.com/photo-1640158615573-cd28feb1bf4e?w=800&q=80"}
-                    startDate={new Date(event.start_date)}
-                    location={event.location || "TBA"}
-                    locationType={event.location_type as "physical" | "virtual" | "hybrid"}
-                    category={event.category || "General"}
-                    price={price}
-                    isFree={isFree}
-                    attendeeCount={attendeeCounts[event.id] || 0}
-                  />
-                );
-              })}
-            </div>
-          ) : (
-            <div className="py-12 text-center">
-              <p className="text-muted-foreground">No events published yet. Be the first to create one!</p>
-              <Button asChild className="mt-4">
-                <Link to="/create-event">Create Event</Link>
-              </Button>
-            </div>
-          )}
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {featuredEvents.map((event) => {
+              const lowestPrice = Math.min(...event.tickets.map(t => t.price));
+              const isFree = lowestPrice === 0;
+              const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
+              const host = getHostById(event.host_id);
+              
+              return (
+                <EventCard
+                  key={event.id}
+                  id={event.id}
+                  title={event.title}
+                  description={event.description}
+                  bannerUrl={event.banner_url}
+                  startDate={new Date(event.start_date)}
+                  location={event.location}
+                  locationType={event.location_type}
+                  category={event.category}
+                  price={lowestPrice}
+                  isFree={isFree}
+                  attendeeCount={totalAttendees}
+                  hostName={host?.name}
+                />
+              );
+            })}
+          </div>
           
           <div className="mt-8 text-center sm:hidden">
             <Button variant="outline" asChild>
@@ -276,30 +190,30 @@ const Index = () => {
         <div className="container">
           <div className="mb-12 text-center">
             <h2 className="font-serif text-3xl font-bold text-foreground">How It Works</h2>
-            <p className="mt-2 text-muted-foreground">Create and manage events in minutes</p>
+            <p className="mt-2 text-muted-foreground">Find and register for events in minutes</p>
           </div>
           
           <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
             {[
               {
-                icon: Calendar,
-                title: "Create Your Event",
-                description: "Set up your event with our easy-to-use form. Add details, tickets, and customize registration.",
+                icon: Search,
+                title: "Browse Events",
+                description: "Explore our curated collection of events across various categories and locations.",
               },
               {
                 icon: Ticket,
-                title: "Sell Tickets",
-                description: "Accept payments via UPI, cards, and netbanking. Support for free, paid, and subscription events.",
+                title: "Register",
+                description: "Sign up with just your email and phone. No account needed for free events.",
               },
               {
                 icon: QrCode,
-                title: "QR Check-ins",
-                description: "Generate unique QR codes for each attendee. Scan and verify at the venue in seconds.",
+                title: "Get Your Ticket",
+                description: "Receive your QR code ticket instantly via email for easy check-in.",
               },
               {
-                icon: BarChart3,
-                title: "Track Analytics",
-                description: "Monitor registrations, revenue, and attendance with real-time analytics dashboard.",
+                icon: Calendar,
+                title: "Attend & Enjoy",
+                description: "Show your QR code at the venue and enjoy an unforgettable experience.",
               },
             ].map((step, index) => (
               <div key={index} className="relative text-center">
@@ -322,22 +236,17 @@ const Index = () => {
         <div className="container text-center">
           <Mail className="mx-auto mb-4 h-12 w-12 text-primary-foreground/80" />
           <h2 className="mb-4 font-serif text-3xl font-bold text-primary-foreground md:text-4xl">
-            Ready to Host Your Next Event?
+            Ready to Find Your Next Event?
           </h2>
           <p className="mx-auto mb-8 max-w-2xl text-lg text-primary-foreground/80">
-            Join thousands of event organizers who trust EventHub India for their events. Free to get started, no hidden fees.
+            Join thousands of event-goers discovering amazing experiences. Browse events, register in seconds, and make memories.
           </p>
-          <div className="flex flex-col justify-center gap-4 sm:flex-row">
-            <Button size="lg" variant="secondary" asChild className="text-base">
-              <Link to="/create-event">
-                Get Started Free
-                <ArrowRight className="ml-2 h-5 w-5" />
-              </Link>
-            </Button>
-            <Button size="lg" variant="outline" asChild className="border-primary-foreground/30 bg-card text-foreground hover:bg-card/90 text-base">
-              <Link to="/events">Browse Events</Link>
-            </Button>
-          </div>
+          <Button size="lg" variant="secondary" asChild className="text-base">
+            <Link to="/events">
+              Browse Events
+              <ArrowRight className="ml-2 h-5 w-5" />
+            </Link>
+          </Button>
         </div>
       </section>
     </Layout>
