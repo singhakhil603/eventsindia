@@ -18,14 +18,11 @@ const Header = () => {
         </Link>
 
         {/* Desktop Navigation */}
-        <nav className="hidden items-center gap-6 md:flex">
-          <Link
-            to="/events"
-            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
+        {/* <nav className="hidden items-center gap-6 md:flex">
+          <Link to="/events" className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
             Browse Events
           </Link>
-        </nav>
+        </nav> */}
 
         {/* Desktop Actions */}
         <div className="hidden items-center gap-3 md:flex">
