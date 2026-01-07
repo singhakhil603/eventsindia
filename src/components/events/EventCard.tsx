@@ -4,6 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar, MapPin, Users, IndianRupee } from "lucide-react";
 import { format } from "date-fns";
 
+const DEFAULT_BANNER = "/placeholder.svg";
+
 export interface EventCardProps {
   id: string;
   title: string;
@@ -36,9 +38,9 @@ const EventCard = ({
   return (
     <Link to={`/events/${id}`}>
       <Card className="group h-full overflow-hidden transition-all duration-300 hover:shadow-lg hover:-translate-y-1">
-        <div className="relative aspect-[16/10] overflow-hidden">
+        <div className="relative aspect-[16/10] overflow-hidden bg-muted">
           <img
-            src={bannerUrl}
+            src={bannerUrl || DEFAULT_BANNER}
             alt={title}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
