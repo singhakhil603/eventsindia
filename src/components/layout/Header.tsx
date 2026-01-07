@@ -18,28 +18,21 @@ const Header = () => {
         </Link>
 
         {/* Desktop Navigation */}
-        <nav className="hidden items-center gap-6 md:flex">
+        {/* <nav className="hidden items-center gap-6 md:flex">
           <Link to="/events" className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
             Browse Events
           </Link>
-        </nav>
+        </nav> */}
 
         {/* Desktop Actions */}
         <div className="hidden items-center gap-3 md:flex">
           <Button size="sm" asChild>
-            <Link to="/events">
-              Explore Events
-            </Link>
+            <Link to="/events">Explore Events</Link>
           </Button>
         </div>
 
         {/* Mobile Menu Button */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="md:hidden"
-          onClick={() => setIsMenuOpen(!isMenuOpen)}
-        >
+        <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setIsMenuOpen(!isMenuOpen)}>
           {isMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </Button>
       </div>
