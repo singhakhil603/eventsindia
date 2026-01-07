@@ -18,11 +18,14 @@ const Header = () => {
         </Link>
 
         {/* Desktop Navigation */}
-        {/* <nav className="hidden items-center gap-6 md:flex">
-          <Link to="/events" className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+        <nav className="hidden items-center gap-6 md:flex">
+          <Link
+            to="/events"
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
             Browse Events
           </Link>
-        </nav> */}
+        </nav>
 
         {/* Desktop Actions */}
         <div className="hidden items-center gap-3 md:flex">
@@ -41,14 +44,14 @@ const Header = () => {
       {isMenuOpen && (
         <div className="border-t border-border bg-card md:hidden">
           <nav className="container flex flex-col gap-4 py-4">
-            <Link
+            {/* <Link
               to="/events"
               className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
               onClick={() => setIsMenuOpen(false)}
             >
               Browse Events
             </Link>
-            <hr className="border-border" />
+            <hr className="border-border" /> */}
             <Button size="sm" asChild>
               <Link to="/events" onClick={() => setIsMenuOpen(false)}>
                 Explore Events
