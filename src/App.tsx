@@ -14,6 +14,7 @@ import AdminLogin from "./pages/admin/AdminLogin";
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminEventDetails from "./pages/admin/AdminEventDetails";
 import AdminCreateEvent from "./pages/admin/AdminCreateEvent";
+import AdminCreateHost from "./pages/admin/AdminCreateHost";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -37,6 +38,7 @@ const App = () => (
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
             <Route path="/admin/events/:id" element={<AdminEventDetails />} />
             <Route path="/admin/create-event" element={<AdminCreateEvent />} />
+            <Route path="/admin/create-host" element={<AdminCreateHost />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>
