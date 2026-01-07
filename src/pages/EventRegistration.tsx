@@ -147,13 +147,24 @@ const EventRegistration = () => {
         });
       } else {
         // For paid events - create order and redirect to payment
+        const selectedTicketData = event.tickets.find(t => t.id === ticketId);
+        if (!selectedTicketData) {
+          throw new Error("Ticket not found");
+        }
+
+        const ticketPrice = Number(selectedTicketData.price);
+        const { calculatePlatformFee } = await import("@/lib/platformFees");
+        const platformFee = calculatePlatformFee(ticketPrice);
+        const totalAmount = ticketPrice + platformFee;
+
         const { data, error } = await supabase.functions.invoke('razorpay-create-order', {
           body: {
             eventId: event.id,
             ticketId,
-            name: name.trim(),
-            email: email.trim().toLowerCase(),
-            phone: phone.trim(),
+            ticketPrice,
+            platformFee,
+            amount: totalAmount,
+            currency: 'INR',
           },
         });
 
@@ -161,34 +172,58 @@ const EventRegistration = () => {
         
         // Open Razorpay checkout
         const options = {
-          key: data.razorpayKeyId,
+          key: data.keyId,
           amount: data.amount,
           currency: data.currency,
           name: event.title,
           description: `Ticket for ${event.title}`,
           order_id: data.orderId,
           handler: async (response: any) => {
-            // Verify payment
-            const { data: verifyData, error: verifyError } = await supabase.functions.invoke('razorpay-verify-payment', {
-              body: {
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                registrationId: data.registrationId,
-              },
-            });
+            try {
+              // Verify payment
+              const { data: verifyData, error: verifyError } = await supabase.functions.invoke('razorpay-verify-payment', {
+                body: {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  registration_id: data.registrationId,
+                },
+              });
 
-            if (verifyError) throw verifyError;
+              if (verifyError) throw verifyError;
 
-            setRegistration({
-              id: data.registrationId,
-              qr_code: verifyData.qrCode,
-              event_id: event.id,
-              ticket_id: ticketId,
-              name: name.trim(),
-              email: email.trim().toLowerCase(),
-              phone: phone.trim(),
-            });
+              setRegistration({
+                id: data.registrationId,
+                qr_code: verifyData.qrCode,
+                event_id: event.id,
+                ticket_id: ticketId,
+                name: name.trim(),
+                email: email.trim().toLowerCase(),
+                phone: phone.trim(),
+              });
+
+              toast({
+                title: "Payment successful!",
+                description: "Your ticket has been generated.",
+              });
+            } catch (verifyErr: any) {
+              console.error("Payment verification error:", verifyErr);
+              toast({
+                title: "Payment verification failed",
+                description: "Please contact support with your payment details.",
+                variant: "destructive",
+              });
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              toast({
+                title: "Payment cancelled",
+                description: "Your ticket has not been reserved.",
+                variant: "destructive",
+              });
+              setIsLoading(false);
+            },
           },
           prefill: {
             name: name.trim(),
@@ -200,6 +235,7 @@ const EventRegistration = () => {
 
         const razorpay = new (window as any).Razorpay(options);
         razorpay.open();
+        return; // Don't show success toast yet for paid events
       }
       
       toast({
