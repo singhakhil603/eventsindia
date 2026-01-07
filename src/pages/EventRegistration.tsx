@@ -13,6 +13,7 @@ import {
   User,
   Phone,
   Mail,
+  Loader2,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import Layout from "@/components/layout/Layout";
-import { getEventById, getHostById } from "@/lib/sampleData";
+import { useEvent } from "@/hooks/useEvents";
+import { supabase } from "@/integrations/supabase/client";
 
 interface RegistrationData {
   id: string;
@@ -50,8 +52,17 @@ const EventRegistration = () => {
   const [phone, setPhone] = useState("");
   const [formErrors, setFormErrors] = useState<{name?: string; email?: string; phone?: string}>({});
 
-  const event = getEventById(id || "");
-  const host = event ? getHostById(event.host_id) : null;
+  const { data: event, isLoading: eventLoading } = useEvent(id || "");
+
+  if (eventLoading) {
+    return (
+      <Layout>
+        <div className="container flex justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      </Layout>
+    );
+  }
 
   if (!event) {
     return (
@@ -109,21 +120,87 @@ const EventRegistration = () => {
     setIsLoading(true);
     
     try {
-      // For demo purposes, generate a mock registration
-      // In real implementation, this would call an edge function
-      const qrCode = `REG-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      const ticketId = selectedTicket || event.tickets[0]?.id || null;
       
-      const reg: RegistrationData = {
-        id: `reg-${Date.now()}`,
-        qr_code: qrCode,
-        event_id: event.id,
-        ticket_id: selectedTicket || event.tickets[0]?.id || null,
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phone.trim(),
-      };
-      
-      setRegistration(reg);
+      // Call edge function for free event registration
+      if (isFreeEvent) {
+        const { data, error } = await supabase.functions.invoke('register-free-event', {
+          body: {
+            eventId: event.id,
+            ticketId,
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
+          },
+        });
+
+        if (error) throw error;
+
+        setRegistration({
+          id: data.registrationId,
+          qr_code: data.qrCode,
+          event_id: event.id,
+          ticket_id: ticketId,
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+        });
+      } else {
+        // For paid events - create order and redirect to payment
+        const { data, error } = await supabase.functions.invoke('razorpay-create-order', {
+          body: {
+            eventId: event.id,
+            ticketId,
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
+          },
+        });
+
+        if (error) throw error;
+        
+        // Open Razorpay checkout
+        const options = {
+          key: data.razorpayKeyId,
+          amount: data.amount,
+          currency: data.currency,
+          name: event.title,
+          description: `Ticket for ${event.title}`,
+          order_id: data.orderId,
+          handler: async (response: any) => {
+            // Verify payment
+            const { data: verifyData, error: verifyError } = await supabase.functions.invoke('razorpay-verify-payment', {
+              body: {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                registrationId: data.registrationId,
+              },
+            });
+
+            if (verifyError) throw verifyError;
+
+            setRegistration({
+              id: data.registrationId,
+              qr_code: verifyData.qrCode,
+              event_id: event.id,
+              ticket_id: ticketId,
+              name: name.trim(),
+              email: email.trim().toLowerCase(),
+              phone: phone.trim(),
+            });
+          },
+          prefill: {
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            contact: phone.trim(),
+          },
+          theme: { color: '#E85D04' },
+        };
+
+        const razorpay = new (window as any).Razorpay(options);
+        razorpay.open();
+      }
       
       toast({
         title: "Registration successful!",
@@ -438,7 +515,10 @@ const EventRegistration = () => {
                   disabled={isLoading}
                 >
                   {isLoading ? (
-                    "Processing..."
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Processing...
+                    </>
                   ) : isFreeEvent ? (
                     "Complete Registration"
                   ) : (
@@ -453,16 +533,16 @@ const EventRegistration = () => {
             </Card>
           </div>
 
-          {/* Event Summary Sidebar */}
+          {/* Order Summary */}
           <div className="lg:col-span-1">
             <Card className="sticky top-20">
-              <CardHeader className="pb-4">
-                <CardTitle className="text-lg">Event Summary</CardTitle>
+              <CardHeader>
+                <CardTitle>Order Summary</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="aspect-video overflow-hidden rounded-lg">
                   <img
-                    src={event.banner_url}
+                    src={event.banner_url || "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=800&q=80"}
                     alt={event.title}
                     className="h-full w-full object-cover"
                   />
@@ -470,44 +550,52 @@ const EventRegistration = () => {
 
                 <div>
                   <h3 className="font-semibold text-foreground">{event.title}</h3>
-                  <p className="text-sm text-muted-foreground">by {host?.name}</p>
-                </div>
-
-                <div className="space-y-2 text-sm text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-primary" />
-                    <span>{format(new Date(event.start_date), "EEE, MMM d, yyyy")}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-primary" />
-                    <span>{format(new Date(event.start_date), "h:mm a")}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-primary" />
-                    <span className="truncate">{event.location}</span>
+                  <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="h-4 w-4" />
+                      <span>{format(new Date(event.start_date), "MMM d, yyyy")}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4" />
+                      <span>{format(new Date(event.start_date), "h:mm a")}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4" />
+                      <span className="truncate">{event.location}</span>
+                    </div>
                   </div>
                 </div>
 
                 <Separator />
 
-                {isFreeEvent ? (
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-muted-foreground">Registration</span>
-                    <Badge className="bg-accent text-accent-foreground">Free</Badge>
+                {selectedTicket && !isFreeEvent && (
+                  <>
+                    {(() => {
+                      const ticket = event.tickets.find(t => t.id === selectedTicket);
+                      if (!ticket) return null;
+                      return (
+                        <div className="space-y-2">
+                          <div className="flex justify-between text-sm">
+                            <span className="text-muted-foreground">{ticket.name}</span>
+                            <span className="font-medium">₹{ticket.price.toLocaleString()}</span>
+                          </div>
+                          <div className="flex justify-between font-semibold">
+                            <span>Total</span>
+                            <span className="text-primary">₹{ticket.price.toLocaleString()}</span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </>
+                )}
+
+                {isFreeEvent && (
+                  <div className="rounded-lg bg-accent/50 p-3 text-center">
+                    <Badge className="bg-accent text-accent-foreground">Free Event</Badge>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      No payment required
+                    </p>
                   </div>
-                ) : selectedTicket ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">
-                        {event.tickets.find(t => t.id === selectedTicket)?.name}
-                      </span>
-                      <span className="font-medium text-foreground">
-                        ₹{event.tickets.find(t => t.id === selectedTicket)?.price.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Select a ticket to see total</p>
                 )}
               </CardContent>
             </Card>

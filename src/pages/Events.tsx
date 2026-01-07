@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search, Filter, X, MapPin, Calendar as CalendarIcon } from "lucide-react";
+import { Search, Filter, X, MapPin, Calendar as CalendarIcon, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import Layout from "@/components/layout/Layout";
 import EventCard from "@/components/events/EventCard";
 import { categories } from "@/lib/categories";
-import { sampleEvents, getHostById } from "@/lib/sampleData";
+import { useEvents } from "@/hooks/useEvents";
 
 const Events = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -30,22 +30,20 @@ const Events = () => {
   const [showFreeOnly, setShowFreeOnly] = useState(false);
   const [selectedType, setSelectedType] = useState<string>("all");
 
+  const { data: events, isLoading } = useEvents();
   const locations = ["Mumbai", "Delhi", "Bangalore", "Online"];
 
-  // Use sample data - filter published events
-  const events = sampleEvents.filter(e => e.status === "published");
-
-  const filteredEvents = events.filter((event) => {
+  const filteredEvents = (events || []).filter((event) => {
     const matchesSearch = event.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      event.description.toLowerCase().includes(searchQuery.toLowerCase());
+      (event.description || "").toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = selectedCategory === "all" || 
-      event.category.toLowerCase() === selectedCategory.toLowerCase();
-    const lowestPrice = Math.min(...event.tickets.map(t => t.price));
+      (event.category || "").toLowerCase() === selectedCategory.toLowerCase();
+    const lowestPrice = event.tickets.length > 0 ? Math.min(...event.tickets.map(t => t.price)) : 0;
     const isFree = lowestPrice === 0;
     const matchesFree = !showFreeOnly || isFree;
     const matchesType = selectedType === "all" || event.location_type === selectedType;
     const matchesLocation = selectedLocation === "all" || 
-      event.location.toLowerCase().includes(selectedLocation.toLowerCase()) ||
+      (event.location || "").toLowerCase().includes(selectedLocation.toLowerCase()) ||
       (selectedLocation === "Online" && event.location_type === "virtual");
     
     return matchesSearch && matchesCategory && matchesFree && matchesType && matchesLocation;
@@ -78,7 +76,6 @@ const Events = () => {
       <div className="container py-8">
         {/* Search and Filters */}
         <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          {/* Search Bar */}
           <div className="relative flex-1 lg:max-w-md">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -89,7 +86,6 @@ const Events = () => {
             />
           </div>
 
-          {/* Desktop Filters */}
           <div className="hidden items-center gap-3 lg:flex">
             <Select value={selectedCategory} onValueChange={setSelectedCategory}>
               <SelectTrigger className="w-[140px]">
@@ -151,7 +147,6 @@ const Events = () => {
             )}
           </div>
 
-          {/* Mobile Filters */}
           <div className="flex items-center gap-2 lg:hidden">
             <Sheet>
               <SheetTrigger asChild>
@@ -159,9 +154,7 @@ const Events = () => {
                   <Filter className="mr-2 h-4 w-4" />
                   Filters
                   {hasActiveFilters && (
-                    <Badge variant="secondary" className="ml-2">
-                      Active
-                    </Badge>
+                    <Badge variant="secondary" className="ml-2">Active</Badge>
                   )}
                 </Button>
               </SheetTrigger>
@@ -248,46 +241,31 @@ const Events = () => {
             {searchQuery && (
               <Badge variant="secondary" className="gap-1">
                 Search: {searchQuery}
-                <X
-                  className="h-3 w-3 cursor-pointer"
-                  onClick={() => setSearchQuery("")}
-                />
+                <X className="h-3 w-3 cursor-pointer" onClick={() => setSearchQuery("")} />
               </Badge>
             )}
             {selectedCategory !== "all" && (
               <Badge variant="secondary" className="gap-1">
                 {selectedCategory}
-                <X
-                  className="h-3 w-3 cursor-pointer"
-                  onClick={() => setSelectedCategory("all")}
-                />
+                <X className="h-3 w-3 cursor-pointer" onClick={() => setSelectedCategory("all")} />
               </Badge>
             )}
             {selectedLocation !== "all" && (
               <Badge variant="secondary" className="gap-1">
                 {selectedLocation}
-                <X
-                  className="h-3 w-3 cursor-pointer"
-                  onClick={() => setSelectedLocation("all")}
-                />
+                <X className="h-3 w-3 cursor-pointer" onClick={() => setSelectedLocation("all")} />
               </Badge>
             )}
             {selectedType !== "all" && (
               <Badge variant="secondary" className="gap-1">
                 {selectedType}
-                <X
-                  className="h-3 w-3 cursor-pointer"
-                  onClick={() => setSelectedType("all")}
-                />
+                <X className="h-3 w-3 cursor-pointer" onClick={() => setSelectedType("all")} />
               </Badge>
             )}
             {showFreeOnly && (
               <Badge variant="secondary" className="gap-1">
                 Free Only
-                <X
-                  className="h-3 w-3 cursor-pointer"
-                  onClick={() => setShowFreeOnly(false)}
-                />
+                <X className="h-3 w-3 cursor-pointer" onClick={() => setShowFreeOnly(false)} />
               </Badge>
             )}
           </div>
@@ -301,29 +279,34 @@ const Events = () => {
         </div>
 
         {/* Events Grid */}
-        {filteredEvents.length > 0 ? (
+        {isLoading ? (
+          <div className="flex justify-center py-12">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </div>
+        ) : filteredEvents.length > 0 ? (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filteredEvents.map((event) => {
-              const lowestPrice = Math.min(...event.tickets.map(t => t.price));
+              const lowestPrice = event.tickets.length > 0 
+                ? Math.min(...event.tickets.map(t => t.price)) 
+                : 0;
               const isFree = lowestPrice === 0;
               const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
-              const host = getHostById(event.host_id);
               
               return (
                 <EventCard
                   key={event.id}
                   id={event.id}
                   title={event.title}
-                  description={event.description}
-                  bannerUrl={event.banner_url}
+                  description={event.description || ""}
+                  bannerUrl={event.banner_url || ""}
                   startDate={new Date(event.start_date)}
-                  location={event.location}
+                  location={event.location || "TBA"}
                   locationType={event.location_type}
-                  category={event.category}
+                  category={event.category || ""}
                   price={lowestPrice}
                   isFree={isFree}
                   attendeeCount={totalAttendees}
-                  hostName={host?.name}
+                  hostName={event.host?.name}
                 />
               );
             })}

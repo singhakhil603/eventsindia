@@ -1,18 +1,28 @@
 import { useParams, Link } from "react-router-dom";
-import { Calendar, MapPin, Mail, Phone, ArrowLeft } from "lucide-react";
+import { Calendar, MapPin, Mail, Phone, ArrowLeft, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import Layout from "@/components/layout/Layout";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { getHostById, getEventsByHost, sampleEvents, type SampleEvent } from "@/lib/sampleData";
+import { useHost, useHostEvents } from "@/hooks/useHosts";
 
 const HostProfile = () => {
   const { id } = useParams();
   
-  const host = getHostById(id || "");
-  const hostEvents = getEventsByHost(id || "").filter(e => e.status === "published");
+  const { data: host, isLoading: hostLoading } = useHost(id || "");
+  const { data: hostEvents, isLoading: eventsLoading } = useHostEvents(id || "");
+
+  if (hostLoading || eventsLoading) {
+    return (
+      <Layout>
+        <div className="container flex justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      </Layout>
+    );
+  }
 
   if (!host) {
     return (
@@ -60,10 +70,12 @@ const HostProfile = () => {
                     <Mail className="h-4 w-4" />
                     {host.email}
                   </span>
-                  <span className="flex items-center gap-1">
-                    <Phone className="h-4 w-4" />
-                    {host.phone}
-                  </span>
+                  {host.phone && (
+                    <span className="flex items-center gap-1">
+                      <Phone className="h-4 w-4" />
+                      {host.phone}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -73,10 +85,10 @@ const HostProfile = () => {
         {/* Host's Events */}
         <div>
           <h2 className="mb-4 font-serif text-xl font-bold text-foreground">
-            Events by {host.name} ({hostEvents.length})
+            Events by {host.name} ({(hostEvents || []).length})
           </h2>
           
-          {hostEvents.length === 0 ? (
+          {(hostEvents || []).length === 0 ? (
             <Card>
               <CardContent className="py-8 text-center text-muted-foreground">
                 No published events yet.
@@ -84,17 +96,18 @@ const HostProfile = () => {
             </Card>
           ) : (
             <div className="space-y-4">
-              {hostEvents.map((event) => {
-                const lowestPrice = Math.min(...event.tickets.map(t => t.price));
+              {(hostEvents || []).map((event) => {
+                const lowestPrice = event.tickets.length > 0 
+                  ? Math.min(...event.tickets.map(t => t.price)) 
+                  : 0;
                 const isFree = lowestPrice === 0;
-                const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
 
                 return (
                   <Card key={event.id} className="hover:shadow-md transition-shadow">
                     <CardContent className="p-4">
                       <div className="flex gap-4">
                         <img
-                          src={event.banner_url}
+                          src={event.banner_url || "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=800&q=80"}
                           alt={event.title}
                           className="h-24 w-32 rounded-lg object-cover"
                         />
@@ -125,7 +138,7 @@ const HostProfile = () => {
                             </span>
                             <span className="flex items-center gap-1">
                               <MapPin className="h-4 w-4" />
-                              {event.location_type === "virtual" ? "Online" : event.location.split(",")[0]}
+                              {event.location_type === "virtual" ? "Online" : (event.location || "TBA").split(",")[0]}
                             </span>
                           </div>
                         </div>

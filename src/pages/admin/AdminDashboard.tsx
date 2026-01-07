@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, LogOut, Calendar, Users, DollarSign, TrendingUp, Eye, KeyRound } from "lucide-react";
+import { Loader2, LogOut, Calendar, Users, DollarSign, TrendingUp, Eye, KeyRound, UserPlus } from "lucide-react";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -59,21 +59,12 @@ export default function AdminDashboard() {
   }, [isAdminAuthenticated, navigate, adminRole]);
 
   const fetchHosts = async () => {
-    // Get all unique host IDs from events
-    const { data: eventsData } = await supabase
-      .from("events")
-      .select("host_id");
+    const { data: hostsData } = await supabase
+      .from("hosts")
+      .select("id, name, email")
+      .order("name");
     
-    const uniqueHostIds = [...new Set(eventsData?.map(e => e.host_id) || [])];
-    
-    if (uniqueHostIds.length > 0) {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, name, email")
-        .in("id", uniqueHostIds);
-      
-      setHosts(profiles || []);
-    }
+    setHosts(hostsData || []);
   };
 
   const fetchEvents = async () => {
@@ -262,6 +253,14 @@ export default function AdminDashboard() {
                 Create Event
               </Link>
             </Button>
+            {adminRole === "admin" && (
+              <Button size="sm" variant="outline" asChild>
+                <Link to="/admin/create-host">
+                  <UserPlus className="h-4 w-4 mr-2" />
+                  Add Host
+                </Link>
+              </Button>
+            )}
             {adminRole === "admin" && (
               <Dialog open={isPasswordDialogOpen} onOpenChange={setIsPasswordDialogOpen}>
                 <DialogTrigger asChild>

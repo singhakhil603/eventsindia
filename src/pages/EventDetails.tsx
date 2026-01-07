@@ -10,6 +10,7 @@ import {
   ExternalLink,
   ChevronLeft,
   Download,
+  Loader2,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -26,14 +27,23 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import Layout from "@/components/layout/Layout";
 import { generateGoogleCalendarUrl, downloadICalFile } from "@/lib/calendar";
-import { getEventById, getHostById } from "@/lib/sampleData";
+import { useEvent } from "@/hooks/useEvents";
 
 const EventDetails = () => {
   const { id } = useParams();
   const { toast } = useToast();
   
-  const event = getEventById(id || "");
-  const host = event ? getHostById(event.host_id) : null;
+  const { data: event, isLoading } = useEvent(id || "");
+
+  if (isLoading) {
+    return (
+      <Layout>
+        <div className="container flex justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      </Layout>
+    );
+  }
 
   if (!event) {
     return (
@@ -80,10 +90,10 @@ const EventDetails = () => {
   const handleAddToGoogleCalendar = () => {
     const url = generateGoogleCalendarUrl({
       title: event.title,
-      description: event.description,
+      description: event.description || "",
       startDate: event.start_date,
       endDate: event.end_date,
-      location: event.location,
+      location: event.location || "",
     });
     window.open(url, "_blank");
   };
@@ -92,10 +102,10 @@ const EventDetails = () => {
     downloadICalFile({
       id: event.id,
       title: event.title,
-      description: event.description,
+      description: event.description || "",
       startDate: event.start_date,
       endDate: event.end_date,
-      location: event.location,
+      location: event.location || "",
     });
     toast({
       title: "Downloaded!",
@@ -104,7 +114,7 @@ const EventDetails = () => {
   };
 
   const isFree = event.tickets.every(t => t.ticket_type === "free" || t.price === 0);
-  const lowestPrice = Math.min(...event.tickets.map(t => t.price));
+  const lowestPrice = event.tickets.length > 0 ? Math.min(...event.tickets.map(t => t.price)) : 0;
   const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
 
   return (
@@ -112,7 +122,7 @@ const EventDetails = () => {
       {/* Hero Banner */}
       <div className="relative h-[300px] md:h-[400px]">
         <img
-          src={event.banner_url}
+          src={event.banner_url || "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=800&q=80"}
           alt={event.title}
           className="h-full w-full object-cover"
         />
@@ -165,8 +175,8 @@ const EventDetails = () => {
 
                 <div className="mb-6 flex items-center gap-2 text-muted-foreground">
                   <MapPin className="h-5 w-5 text-primary" />
-                  <span>{event.location}</span>
-                  {event.location_type !== "virtual" && (
+                  <span>{event.location || "TBA"}</span>
+                  {event.location_type !== "virtual" && event.location && (
                     <Button variant="link" size="sm" className="h-auto p-0 text-primary">
                       <ExternalLink className="mr-1 h-3 w-3" />
                       View Map
@@ -218,28 +228,30 @@ const EventDetails = () => {
             </Card>
 
             {/* Host Section */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Hosted By</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Link 
-                  to={`/hosts/${event.host_id}`}
-                  className="flex items-center gap-4 transition-colors hover:opacity-80"
-                >
-                  <Avatar className="h-16 w-16">
-                    <AvatarImage src={host?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${host?.name || "EH"}`} />
-                    <AvatarFallback>{(host?.name || "EH").slice(0, 2).toUpperCase()}</AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <h4 className="font-semibold text-foreground">{host?.name || "Event Organizer"}</h4>
-                    <p className="text-sm text-muted-foreground">
-                      Event Host • View Profile
-                    </p>
-                  </div>
-                </Link>
-              </CardContent>
-            </Card>
+            {event.host && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Hosted By</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Link 
+                    to={`/hosts/${event.host.id}`}
+                    className="flex items-center gap-4 transition-colors hover:opacity-80"
+                  >
+                    <Avatar className="h-16 w-16">
+                      <AvatarImage src={event.host.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${event.host.name}`} />
+                      <AvatarFallback>{event.host.name.slice(0, 2).toUpperCase()}</AvatarFallback>
+                    </Avatar>
+                    <div>
+                      <h4 className="font-semibold text-foreground">{event.host.name}</h4>
+                      <p className="text-sm text-muted-foreground">
+                        Event Host • View Profile
+                      </p>
+                    </div>
+                  </Link>
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           {/* Sidebar - Tickets */}
