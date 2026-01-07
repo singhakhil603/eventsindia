@@ -23,6 +23,7 @@ export type Database = {
           end_date: string | null
           event_type: Database["public"]["Enums"]["event_type"]
           host_id: string
+          host_ref: string | null
           id: string
           location: string | null
           location_type: Database["public"]["Enums"]["location_type"]
@@ -40,6 +41,7 @@ export type Database = {
           end_date?: string | null
           event_type?: Database["public"]["Enums"]["event_type"]
           host_id: string
+          host_ref?: string | null
           id?: string
           location?: string | null
           location_type?: Database["public"]["Enums"]["location_type"]
@@ -57,6 +59,7 @@ export type Database = {
           end_date?: string | null
           event_type?: Database["public"]["Enums"]["event_type"]
           host_id?: string
+          host_ref?: string | null
           id?: string
           location?: string | null
           location_type?: Database["public"]["Enums"]["location_type"]
@@ -74,39 +77,82 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "events_host_ref_fkey"
+            columns: ["host_ref"]
+            isOneToOne: false
+            referencedRelation: "hosts"
+            referencedColumns: ["id"]
+          },
         ]
       }
       host_passwords: {
         Row: {
           created_at: string
-          host_id: string
+          host_id: string | null
+          hosts_id: string | null
           id: string
           password: string
           updated_at: string
         }
         Insert: {
           created_at?: string
-          host_id: string
+          host_id?: string | null
+          hosts_id?: string | null
           id?: string
           password: string
           updated_at?: string
         }
         Update: {
           created_at?: string
-          host_id?: string
+          host_id?: string | null
+          hosts_id?: string | null
           id?: string
           password?: string
           updated_at?: string
         }
         Relationships: [
           {
-            foreignKeyName: "host_passwords_host_id_fkey"
-            columns: ["host_id"]
-            isOneToOne: true
-            referencedRelation: "profiles"
+            foreignKeyName: "host_passwords_hosts_id_fkey"
+            columns: ["hosts_id"]
+            isOneToOne: false
+            referencedRelation: "hosts"
             referencedColumns: ["id"]
           },
         ]
+      }
+      hosts: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          created_at: string
+          email: string
+          id: string
+          name: string
+          phone: string | null
+          updated_at: string
+        }
+        Insert: {
+          avatar_url?: string | null
+          bio?: string | null
+          created_at?: string
+          email: string
+          id?: string
+          name: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          avatar_url?: string | null
+          bio?: string | null
+          created_at?: string
+          email?: string
+          id?: string
+          name?: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       payments: {
         Row: {
