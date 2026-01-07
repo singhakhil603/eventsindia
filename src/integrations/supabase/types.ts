@@ -22,7 +22,7 @@ export type Database = {
           description: string | null
           end_date: string | null
           event_type: Database["public"]["Enums"]["event_type"]
-          host_id: string
+          host_id: string | null
           host_ref: string | null
           id: string
           location: string | null
@@ -40,7 +40,7 @@ export type Database = {
           description?: string | null
           end_date?: string | null
           event_type?: Database["public"]["Enums"]["event_type"]
-          host_id: string
+          host_id?: string | null
           host_ref?: string | null
           id?: string
           location?: string | null
@@ -58,7 +58,7 @@ export type Database = {
           description?: string | null
           end_date?: string | null
           event_type?: Database["public"]["Enums"]["event_type"]
-          host_id?: string
+          host_id?: string | null
           host_ref?: string | null
           id?: string
           location?: string | null
