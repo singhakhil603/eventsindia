@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +8,6 @@ import {
   Users, 
   Ticket,
   QrCode,
-  BarChart3,
   Mail,
   Music,
   Laptop,
@@ -19,12 +17,13 @@ import {
   Palette,
   Trophy,
   GraduationCap,
+  Loader2,
 } from "lucide-react";
 import Layout from "@/components/layout/Layout";
 import EventCard from "@/components/events/EventCard";
 import CategoryCard from "@/components/events/CategoryCard";
 import { categories } from "@/lib/categories";
-import { sampleEvents, getHostById } from "@/lib/sampleData";
+import { useEvents } from "@/hooks/useEvents";
 import heroImage from "@/assets/hero-events.jpg";
 
 const iconMap: Record<string, typeof Music> = {
@@ -50,10 +49,9 @@ const colorMap: Record<string, string> = {
 };
 
 const Index = () => {
-  // Use sample data - filter published events and take first 4
-  const featuredEvents = sampleEvents
-    .filter(e => e.status === "published")
-    .slice(0, 4);
+  const { data: events, isLoading } = useEvents();
+  
+  const featuredEvents = (events || []).slice(0, 4);
 
   return (
     <Layout>
@@ -124,32 +122,39 @@ const Index = () => {
             </Button>
           </div>
           
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {featuredEvents.map((event) => {
-              const lowestPrice = Math.min(...event.tickets.map(t => t.price));
-              const isFree = lowestPrice === 0;
-              const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
-              const host = getHostById(event.host_id);
-              
-              return (
-                <EventCard
-                  key={event.id}
-                  id={event.id}
-                  title={event.title}
-                  description={event.description}
-                  bannerUrl={event.banner_url}
-                  startDate={new Date(event.start_date)}
-                  location={event.location}
-                  locationType={event.location_type}
-                  category={event.category}
-                  price={lowestPrice}
-                  isFree={isFree}
-                  attendeeCount={totalAttendees}
-                  hostName={host?.name}
-                />
-              );
-            })}
-          </div>
+          {isLoading ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+          ) : (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {featuredEvents.map((event) => {
+                const lowestPrice = event.tickets.length > 0 
+                  ? Math.min(...event.tickets.map(t => t.price)) 
+                  : 0;
+                const isFree = lowestPrice === 0;
+                const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
+                
+                return (
+                  <EventCard
+                    key={event.id}
+                    id={event.id}
+                    title={event.title}
+                    description={event.description || ""}
+                    bannerUrl={event.banner_url || ""}
+                    startDate={new Date(event.start_date)}
+                    location={event.location || "TBA"}
+                    locationType={event.location_type}
+                    category={event.category || ""}
+                    price={lowestPrice}
+                    isFree={isFree}
+                    attendeeCount={totalAttendees}
+                    hostName={event.host?.name}
+                  />
+                );
+              })}
+            </div>
+          )}
           
           <div className="mt-8 text-center sm:hidden">
             <Button variant="outline" asChild>
