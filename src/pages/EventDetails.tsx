@@ -120,9 +120,9 @@ const EventDetails = () => {
   return (
     <Layout>
       {/* Hero Banner */}
-      <div className="relative h-[300px] md:h-[400px]">
+      <div className="relative h-[300px] md:h-[400px] bg-muted">
         <img
-          src={event.banner_url || "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=800&q=80"}
+          src={event.banner_url || "/placeholder.svg"}
           alt={event.title}
           className="h-full w-full object-cover"
         />
