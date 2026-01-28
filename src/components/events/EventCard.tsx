@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar, MapPin, Users, IndianRupee } from "lucide-react";
 import { format } from "date-fns";
 
-const DEFAULT_BANNER = "/placeholder.svg";
+const DEFAULT_BANNER = "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=800&q=80";
 
 export interface EventCardProps {
   id: string;

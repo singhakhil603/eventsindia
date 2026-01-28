@@ -38,14 +38,14 @@ const iconMap: Record<string, typeof Music> = {
 };
 
 const colorMap: Record<string, string> = {
-  music: "hsl(340, 75%, 55%)", // Pinkish Red (Better contrast)
-  tech: "hsl(220, 80%, 55%)",  // Rich Blue
-  food: "hsl(35, 90%, 45%)",   // Darker Orange/Gold for white text
-  business: "hsl(280, 60%, 55%)", // Purple
-  health: "hsl(160, 80%, 35%)", // Darker Green
-  arts: "hsl(300, 70%, 50%)",   // Magenta
-  sports: "hsl(10, 80%, 55%)",  // Red
-  education: "hsl(190, 90%, 40%)", // Dark Cyan
+  music: "hsl(340, 75%, 45%)", // Darker Pinkish Red
+  tech: "hsl(220, 80%, 45%)",  // Darker Blue
+  food: "hsl(35, 90%, 40%)",   // Darker Orange/Brown
+  business: "hsl(280, 60%, 45%)", // Darker Purple
+  health: "hsl(160, 80%, 30%)", // Much Darker Green
+  arts: "hsl(300, 70%, 40%)",   // Darker Magenta
+  sports: "hsl(10, 80%, 45%)",  // Darker Red
+  education: "hsl(190, 90%, 35%)", // Darker Cyan
 };
 
 const Index = () => {
