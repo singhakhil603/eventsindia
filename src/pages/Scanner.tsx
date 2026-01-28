@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/components/ui/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -8,12 +10,50 @@ import Layout from "@/components/layout/Layout";
 import QRScanner from "@/components/scanner/QRScanner";
 
 const Scanner = () => {
-  const [checkInResult, setCheckInResult] = useState<{success: boolean; message: string; attendeeName?: string} | null>(null);
+  const [checkInResult, setCheckInResult] = useState<{ success: boolean; message: string; attendeeName?: string } | null>(null);
   const [recentCheckIns, setRecentCheckIns] = useState<{ name: string; time: Date }[]>([]);
 
+  const { toast } = useToast();
+  // Using global supabase client is fine here as this page is for Host scanning
+  // But wait, the Host needs to appear "authenticated" for RLS if we query tables manually
+  // The 'check-in' edge function uses service role key so it bypasses RLS
+  // So the host just needs the Anon key or their Admin JWT.
+  // Since we use functions.invoke, it sends the current session token automatically.
+
   const handleScan = async (qrCode: string) => {
-    setCheckInResult({ success: true, message: "Check-in successful!", attendeeName: "Attendee" });
-    setRecentCheckIns(prev => [{ name: "Attendee", time: new Date() }, ...prev.slice(0, 9)]);
+    try {
+      const { data, error } = await supabase.functions.invoke("check-in", {
+        body: { qrCode }
+      });
+
+      if (error) throw error;
+
+      if (!data.success) {
+        throw new Error(data.message);
+      }
+
+      setCheckInResult({
+        success: true,
+        message: data.message,
+        attendeeName: data.attendeeName
+      });
+      setRecentCheckIns(prev => [{ name: data.attendeeName || "Guest", time: new Date() }, ...prev.slice(0, 9)]);
+      toast({
+        title: "Check-in Successful",
+        description: `Welcome, ${data.attendeeName}!`,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Scan failed";
+      setCheckInResult({
+        success: false,
+        message: message
+      });
+      toast({
+        variant: "destructive",
+        title: "Check-in Failed",
+        description: message,
+      });
+    }
   };
 
   return (

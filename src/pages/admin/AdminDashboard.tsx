@@ -63,7 +63,7 @@ export default function AdminDashboard() {
       .from("hosts")
       .select("id, name, email")
       .order("name");
-    
+
     setHosts(hostsData || []);
   };
 
@@ -79,7 +79,8 @@ export default function AdminDashboard() {
         .order("start_date", { ascending: false });
 
       if (adminRole === "host" && hostId) {
-        eventsQuery = eventsQuery.eq("host_id", hostId);
+        // Support both user hosts (host_id) and standalone hosts (host_ref)
+        eventsQuery = eventsQuery.or(`host_id.eq.${hostId},host_ref.eq.${hostId}`);
       }
 
       const { data: eventsData, error: eventsError } = await eventsQuery;
@@ -114,7 +115,7 @@ export default function AdminDashboard() {
       const eventStats = eventsData?.map(event => {
         const eventRegs = registrations?.filter(r => r.event_id === event.id && r.payment_status === "completed") || [];
         const checkedIn = eventRegs.filter(r => r.checked_in).length;
-        
+
         // Calculate revenue - use payment status from payments table
         const eventRegIds = regData?.filter(r => r.event_id === event.id).map(r => r.id) || [];
         const eventPayments = payments?.filter(p => eventRegIds.includes(p.registration_id) && (p.status === "captured" || p.status === "created")) || [];
@@ -191,8 +192,8 @@ export default function AdminDashboard() {
   if (!isAdminAuthenticated) return null;
 
   const EventCard = ({ event }: { event: EventWithStats }) => {
-    const attendanceRate = event.total_registrations > 0 
-      ? Math.round((event.checked_in_count / event.total_registrations) * 100) 
+    const attendanceRate = event.total_registrations > 0
+      ? Math.round((event.checked_in_count / event.total_registrations) * 100)
       : 0;
 
     return (
@@ -302,8 +303,8 @@ export default function AdminDashboard() {
                         onChange={(e) => setNewHostPassword(e.target.value)}
                       />
                     </div>
-                    <Button 
-                      onClick={handleSetHostPassword} 
+                    <Button
+                      onClick={handleSetHostPassword}
                       className="w-full"
                       disabled={isSavingPassword}
                     >

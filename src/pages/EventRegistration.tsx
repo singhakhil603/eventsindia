@@ -105,8 +105,19 @@ const EventRegistration = () => {
     return Object.keys(errors).length === 0;
   };
 
+  const loadRazorpayScript = () => {
+    return new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
   const handleRegistration = async () => {
     if (!validateForm()) return;
+
 
     if (!isFreeEvent && !selectedTicket) {
       toast({
@@ -120,7 +131,16 @@ const EventRegistration = () => {
     setIsLoading(true);
 
     try {
+      // Load Razorpay script first if needed
+      if (!isFreeEvent) {
+        const res = await loadRazorpayScript();
+        if (!res) {
+          throw new Error("Razorpay SDK failed to load. Are you online?");
+        }
+      }
+
       const ticketId = selectedTicket || event.tickets[0]?.id || null;
+
 
       // Call edge function for free event registration
       if (isFreeEvent) {
@@ -504,10 +524,10 @@ const EventRegistration = () => {
                             key={ticket.id}
                             htmlFor={ticket.id}
                             className={`flex cursor-pointer items-center justify-between rounded-lg border p-4 transition-colors ${selectedTicket === ticket.id
-                                ? "border-primary bg-primary/5"
-                                : isSoldOut
-                                  ? "border-border bg-muted/30 opacity-60 cursor-not-allowed"
-                                  : "border-border hover:border-primary"
+                              ? "border-primary bg-primary/5"
+                              : isSoldOut
+                                ? "border-border bg-muted/30 opacity-60 cursor-not-allowed"
+                                : "border-border hover:border-primary"
                               }`}
                           >
                             <div className="flex items-center gap-3">

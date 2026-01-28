@@ -13,6 +13,9 @@ const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefin
 const ADMIN_SESSION_KEY = "admin_session";
 const ADMIN_ROLE_KEY = "admin_role";
 const ADMIN_HOST_ID_KEY = "admin_host_id";
+const ADMIN_TOKEN_KEY = "admin_access_token"; // New key
+
+import { supabase } from "@/integrations/supabase/client"; // Import global client
 
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
@@ -24,11 +27,18 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     const session = sessionStorage.getItem(ADMIN_SESSION_KEY);
     const role = sessionStorage.getItem(ADMIN_ROLE_KEY) as "admin" | "host" | null;
     const storedHostId = sessionStorage.getItem(ADMIN_HOST_ID_KEY);
-    
-    if (session === "authenticated") {
+    const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+
+    if (session === "authenticated" && token) {
       setIsAdminAuthenticated(true);
       setAdminRole(role);
       setHostId(storedHostId);
+
+      // Restore Supabase session
+      supabase.auth.setSession({
+        access_token: token,
+        refresh_token: token, // Using access token as dummy refresh (won't work for refresh but keeps session alive for duration)
+      }).catch(console.error);
     }
   }, []);
 
@@ -47,16 +57,26 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       );
 
       const data = await response.json();
-      
-      if (data.success) {
+
+      if (data.success && data.access_token) {
         setIsAdminAuthenticated(true);
         setAdminRole(data.role);
         setHostId(data.hostId);
+
         sessionStorage.setItem(ADMIN_SESSION_KEY, "authenticated");
         sessionStorage.setItem(ADMIN_ROLE_KEY, data.role);
+        sessionStorage.setItem(ADMIN_TOKEN_KEY, data.access_token);
+
         if (data.hostId) {
           sessionStorage.setItem(ADMIN_HOST_ID_KEY, data.hostId);
         }
+
+        // Set Supabase session
+        await supabase.auth.setSession({
+          access_token: data.access_token,
+          refresh_token: data.access_token,
+        });
+
         return true;
       }
       return false;
@@ -66,13 +86,17 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const adminLogout = () => {
+  const adminLogout = async () => {
     setIsAdminAuthenticated(false);
     setAdminRole(null);
     setHostId(null);
+
     sessionStorage.removeItem(ADMIN_SESSION_KEY);
     sessionStorage.removeItem(ADMIN_ROLE_KEY);
     sessionStorage.removeItem(ADMIN_HOST_ID_KEY);
+    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+
+    await supabase.auth.signOut();
   };
 
   return (
