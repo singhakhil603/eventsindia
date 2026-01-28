@@ -1,11 +1,11 @@
 import { useParams, Link } from "react-router-dom";
-import { 
-  Calendar, 
-  MapPin, 
-  Users, 
-  Share2, 
-  Heart, 
-  Clock, 
+import {
+  Calendar,
+  MapPin,
+  Users,
+  Share2,
+  Heart,
+  Clock,
   IndianRupee,
   ExternalLink,
   ChevronLeft,
@@ -29,10 +29,12 @@ import Layout from "@/components/layout/Layout";
 import { generateGoogleCalendarUrl, downloadICalFile } from "@/lib/calendar";
 import { useEvent } from "@/hooks/useEvents";
 
+const DEFAULT_BANNER = "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=800&q=80";
+
 const EventDetails = () => {
   const { id } = useParams();
   const { toast } = useToast();
-  
+
   const { data: event, isLoading } = useEvent(id || "");
 
   if (isLoading) {
@@ -122,12 +124,16 @@ const EventDetails = () => {
       {/* Hero Banner */}
       <div className="relative h-[300px] md:h-[400px] bg-muted">
         <img
-          src={event.banner_url || "/placeholder.svg"}
+          src={event.banner_url || DEFAULT_BANNER}
           alt={event.title}
+          onError={(e) => {
+            const target = e.target as HTMLImageElement;
+            target.src = DEFAULT_BANNER;
+          }}
           className="h-full w-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/50 to-transparent" />
-        
+
         <div className="absolute left-0 top-0 p-4">
           <Button variant="secondary" size="sm" asChild>
             <Link to="/events">
@@ -150,8 +156,8 @@ const EventDetails = () => {
                     {event.location_type === "virtual"
                       ? "Online Event"
                       : event.location_type === "hybrid"
-                      ? "Hybrid"
-                      : "In-Person"}
+                        ? "Hybrid"
+                        : "In-Person"}
                   </Badge>
                   {isFree && (
                     <Badge className="bg-accent text-accent-foreground">Free</Badge>
@@ -234,7 +240,7 @@ const EventDetails = () => {
                   <CardTitle>Hosted By</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <Link 
+                  <Link
                     to={`/hosts/${event.host.id}`}
                     className="flex items-center gap-4 transition-colors hover:opacity-80"
                   >
@@ -279,19 +285,18 @@ const EventDetails = () => {
                   </div>
                 ) : (
                   event.tickets.map((ticket) => {
-                    const remainingSeats = ticket.quantity !== null 
-                      ? ticket.quantity - ticket.sold_count 
+                    const remainingSeats = ticket.quantity !== null
+                      ? ticket.quantity - ticket.sold_count
                       : null;
                     const isSoldOut = remainingSeats !== null && remainingSeats <= 0;
-                    
+
                     return (
                       <div
                         key={ticket.id}
-                        className={`rounded-lg border p-4 transition-colors ${
-                          isSoldOut 
-                            ? "border-border bg-muted/30 opacity-60" 
+                        className={`rounded-lg border p-4 transition-colors ${isSoldOut
+                            ? "border-border bg-muted/30 opacity-60"
                             : "border-border hover:border-primary"
-                        }`}
+                          }`}
                       >
                         <div className="mb-2 flex items-center justify-between">
                           <h4 className="font-semibold text-foreground">{ticket.name}</h4>
@@ -309,8 +314,8 @@ const EventDetails = () => {
                         <p className="text-sm text-muted-foreground">{ticket.description}</p>
                         {remainingSeats !== null && (
                           <p className={`mt-2 text-xs ${isSoldOut ? "text-destructive" : remainingSeats < 10 ? "text-amber-600" : "text-muted-foreground"}`}>
-                            {isSoldOut 
-                              ? "Sold out" 
+                            {isSoldOut
+                              ? "Sold out"
                               : `${remainingSeats} seat${remainingSeats === 1 ? "" : "s"} remaining`}
                           </p>
                         )}
