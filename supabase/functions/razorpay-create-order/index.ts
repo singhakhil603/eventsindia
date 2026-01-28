@@ -150,8 +150,8 @@ serve(async (req) => {
     }
 
     // Get Razorpay credentials
-    const keyId = Deno.env.get('RAZORPAY_KEY_ID');
-    const keySecret = Deno.env.get('RAZORPAY_KEY_SECRET');
+    const keyId = Deno.env.get('RAZORPAY_TEST_KEY');
+    const keySecret = Deno.env.get('RAZORPAY_TEST_SECRET');
 
     if (!keyId || !keySecret) {
       console.error('[CREATE_ORDER] Razorpay credentials not configured');

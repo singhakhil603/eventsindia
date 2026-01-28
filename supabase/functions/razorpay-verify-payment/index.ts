@@ -114,7 +114,7 @@ serve(async (req) => {
       );
     }
 
-    const keySecret = Deno.env.get('RAZORPAY_KEY_SECRET');
+    const keySecret = Deno.env.get('RAZORPAY_TEST_SECRET');
     if (!keySecret) {
       console.error('[VERIFY_PAYMENT] Razorpay key secret not configured');
       return new Response(
