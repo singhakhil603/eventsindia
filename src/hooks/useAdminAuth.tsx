@@ -5,6 +5,7 @@ interface AdminAuthContextType {
   adminRole: "admin" | "host" | null;
   hostId: string | null;
   adminLogin: (password: string) => Promise<boolean>;
+  hostLogin: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   adminLogout: () => void;
 }
 
@@ -86,6 +87,46 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const hostLogin = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (error) throw error;
+      if (!data.user) throw new Error("No user returned");
+
+      // Check profile role
+      const { data: profileData } = await supabase
+        .from("profiles")
+        .select("role, id")
+        .eq("user_id", data.user.id)
+        .single();
+
+      const profile = profileData as unknown as { role: string; id: string } | null;
+
+      if (profile?.role !== "host") {
+        await supabase.auth.signOut();
+        return { success: false, error: "Unauthorized: Not a host account" };
+      }
+
+      setIsAdminAuthenticated(true);
+      setAdminRole("host");
+      setHostId(profile.id);
+
+      sessionStorage.setItem(ADMIN_SESSION_KEY, "authenticated");
+      sessionStorage.setItem(ADMIN_ROLE_KEY, "host");
+      sessionStorage.setItem(ADMIN_HOST_ID_KEY, profile.id);
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, data.session?.access_token || "");
+
+      return { success: true };
+    } catch (error: any) {
+      console.error("Host login error:", error);
+      return { success: false, error: error.message };
+    }
+  };
+
   const adminLogout = async () => {
     setIsAdminAuthenticated(false);
     setAdminRole(null);
@@ -100,7 +141,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AdminAuthContext.Provider value={{ isAdminAuthenticated, adminRole, hostId, adminLogin, adminLogout }}>
+    <AdminAuthContext.Provider value={{ isAdminAuthenticated, adminRole, hostId, adminLogin, hostLogin, adminLogout }}>
       {children}
     </AdminAuthContext.Provider>
   );

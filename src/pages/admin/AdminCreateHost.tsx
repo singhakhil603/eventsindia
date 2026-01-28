@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronLeft, Loader2, User, Mail, Phone } from "lucide-react";
+import { ChevronLeft, Loader2, User, Mail, Phone, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,6 +14,7 @@ export default function AdminCreateHost() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
   const [bio, setBio] = useState("");
   const { toast } = useToast();
@@ -26,22 +27,28 @@ export default function AdminCreateHost() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!name.trim() || !email.trim()) {
-      toast({ title: "Error", description: "Name and email are required", variant: "destructive" });
+
+    if (!name.trim() || !email.trim() || !password) {
+      toast({ title: "Error", description: "Name, email, and password are required", variant: "destructive" });
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const { error } = await supabase.from("hosts").insert({
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phone.trim() || null,
-        bio: bio.trim() || null,
+      const { data, error } = await supabase.functions.invoke("create-host", {
+        body: {
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password: password,
+          phone: phone.trim() || null,
+          bio: bio.trim() || null,
+        }
       });
 
       if (error) throw error;
+      if (!data.success) throw new Error(data.error || "Failed to create host");
+
+
 
       toast({ title: "Success", description: "Host created successfully" });
       navigate("/admin/dashboard");
@@ -90,6 +97,15 @@ export default function AdminCreateHost() {
               </div>
 
               <div className="space-y-2">
+                <Label htmlFor="password">Password *</Label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input id="password" type="password" placeholder="Set login password" value={password} onChange={(e) => setPassword(e.target.value)} className="pl-10" required />
+                </div>
+                <p className="text-xs text-muted-foreground">This password will be used for host login.</p>
+              </div>
+
+              <div className="space-y-2">
                 <Label htmlFor="phone">Phone</Label>
                 <div className="relative">
                   <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -103,7 +119,7 @@ export default function AdminCreateHost() {
               </div>
 
               <Button type="submit" className="w-full" disabled={isSubmitting}>
-                {isSubmitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating...</> : "Create Host"}
+                {isSubmitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating Account...</> : "Create Host Account"}
               </Button>
             </form>
           </CardContent>

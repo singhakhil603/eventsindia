@@ -103,7 +103,7 @@ export default function AdminCreateEvent() {
       navigate("/admin");
       return;
     }
-    
+
     // If host, set hostId automatically
     if (adminRole === "host" && adminHostId) {
       setFormData(prev => ({ ...prev, hostId: adminHostId }));
@@ -277,8 +277,8 @@ export default function AdminCreateEvent() {
     try {
       const bannerUrl = await uploadBanner();
       const startDateTime = new Date(`${formData.startDate}T${formData.startTime}`).toISOString();
-      const endDateTime = formData.endDate && formData.endTime 
-        ? new Date(`${formData.endDate}T${formData.endTime}`).toISOString() 
+      const endDateTime = formData.endDate && formData.endTime
+        ? new Date(`${formData.endDate}T${formData.endTime}`).toISOString()
         : null;
 
       const { data: event, error: eventError } = await supabase
@@ -313,8 +313,8 @@ export default function AdminCreateEvent() {
           ticket_type: formData.ticketType,
           price: ticketPrice,
           quantity: ticketQuantity,
-          description: formData.ticketType === "free" 
-            ? "Free entry to the event" 
+          description: formData.ticketType === "free"
+            ? "Free entry to the event"
             : `Paid ticket - ₹${ticketPrice}`,
         });
 
@@ -322,8 +322,8 @@ export default function AdminCreateEvent() {
 
       toast({
         title: "Event Created!",
-        description: publishImmediately 
-          ? "Your event has been published successfully." 
+        description: publishImmediately
+          ? "Your event has been published successfully."
           : "Your event has been saved as a draft.",
       });
 
@@ -370,11 +370,10 @@ export default function AdminCreateEvent() {
               <div key={step.id} className="flex items-center">
                 <div className="flex flex-col items-center">
                   <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-colors ${
-                      currentStep >= step.id
+                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-colors ${currentStep >= step.id
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-card text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     {currentStep > step.id ? (
                       <Check className="h-5 w-5" />
@@ -383,18 +382,16 @@ export default function AdminCreateEvent() {
                     )}
                   </div>
                   <span
-                    className={`mt-2 text-xs font-medium ${
-                      currentStep >= step.id ? "text-foreground" : "text-muted-foreground"
-                    }`}
+                    className={`mt-2 text-xs font-medium ${currentStep >= step.id ? "text-foreground" : "text-muted-foreground"
+                      }`}
                   >
                     {step.title}
                   </span>
                 </div>
                 {index < steps.length - 1 && (
                   <div
-                    className={`mx-4 h-0.5 w-16 md:w-24 ${
-                      currentStep > step.id ? "bg-primary" : "bg-border"
-                    }`}
+                    className={`mx-4 h-0.5 w-16 md:w-24 ${currentStep > step.id ? "bg-primary" : "bg-border"
+                      }`}
                   />
                 )}
               </div>
@@ -492,17 +489,17 @@ export default function AdminCreateEvent() {
                   >
                     <Label
                       htmlFor="single"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
-                        formData.eventType === "single"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.eventType === "single"
                           ? "border-primary bg-primary/5"
                           : "border-border"
-                      }`}
+                        }`}
                     >
                       <RadioGroupItem value="single" id="single" className="sr-only" />
                       <Calendar className="h-6 w-6 text-primary" />
                       <span className="text-sm font-medium">Single Event</span>
                     </Label>
-                    <Label
+                    {/* Recurring and Subscription disabled for now */}
+                    {/* <Label
                       htmlFor="recurring"
                       className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
                         formData.eventType === "recurring"
@@ -525,7 +522,7 @@ export default function AdminCreateEvent() {
                       <RadioGroupItem value="subscription" id="subscription" className="sr-only" />
                       <IndianRupee className="h-6 w-6 text-primary" />
                       <span className="text-sm font-medium">Subscription</span>
-                    </Label>
+                    </Label> */}
                   </RadioGroup>
                 </div>
               </div>
@@ -543,11 +540,10 @@ export default function AdminCreateEvent() {
                   >
                     <Label
                       htmlFor="physical"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
-                        formData.locationType === "physical"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.locationType === "physical"
                           ? "border-primary bg-primary/5"
                           : "border-border"
-                      }`}
+                        }`}
                     >
                       <RadioGroupItem value="physical" id="physical" className="sr-only" />
                       <Building className="h-6 w-6 text-primary" />
@@ -555,11 +551,10 @@ export default function AdminCreateEvent() {
                     </Label>
                     <Label
                       htmlFor="virtual"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
-                        formData.locationType === "virtual"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.locationType === "virtual"
                           ? "border-primary bg-primary/5"
                           : "border-border"
-                      }`}
+                        }`}
                     >
                       <RadioGroupItem value="virtual" id="virtual" className="sr-only" />
                       <Globe className="h-6 w-6 text-primary" />
@@ -567,11 +562,10 @@ export default function AdminCreateEvent() {
                     </Label>
                     <Label
                       htmlFor="hybrid"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
-                        formData.locationType === "hybrid"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.locationType === "hybrid"
                           ? "border-primary bg-primary/5"
                           : "border-border"
-                      }`}
+                        }`}
                     >
                       <RadioGroupItem value="hybrid" id="hybrid" className="sr-only" />
                       <MapPin className="h-6 w-6 text-primary" />
@@ -672,11 +666,10 @@ export default function AdminCreateEvent() {
                   >
                     <Label
                       htmlFor="free"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${
-                        formData.ticketType === "free"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${formData.ticketType === "free"
                           ? "border-primary bg-primary/5"
                           : "border-border"
-                      }`}
+                        }`}
                     >
                       <RadioGroupItem value="free" id="free" className="sr-only" />
                       <Ticket className="h-8 w-8 text-primary" />
@@ -685,11 +678,10 @@ export default function AdminCreateEvent() {
                     </Label>
                     <Label
                       htmlFor="paid"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${
-                        formData.ticketType === "paid"
+                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${formData.ticketType === "paid"
                           ? "border-primary bg-primary/5"
                           : "border-border"
-                      }`}
+                        }`}
                     >
                       <RadioGroupItem value="paid" id="paid" className="sr-only" />
                       <IndianRupee className="h-8 w-8 text-primary" />
@@ -743,7 +735,7 @@ export default function AdminCreateEvent() {
                   <p className="text-sm text-muted-foreground">
                     Upload a banner image for your event (recommended: 1920x1080)
                   </p>
-                  
+
                   {bannerPreview ? (
                     <div className="relative">
                       <img
@@ -775,7 +767,7 @@ export default function AdminCreateEvent() {
                       </p>
                     </div>
                   )}
-                  
+
                   <input
                     ref={fileInputRef}
                     type="file"
