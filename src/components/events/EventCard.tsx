@@ -42,6 +42,10 @@ const EventCard = ({
           <img
             src={bannerUrl || DEFAULT_BANNER}
             alt={title}
+            onError={(e) => {
+              const target = e.target as HTMLImageElement;
+              target.src = DEFAULT_BANNER;
+            }}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
           <div className="absolute left-3 top-3 flex gap-2">
@@ -65,8 +69,8 @@ const EventCard = ({
               {locationType === "virtual"
                 ? "Online"
                 : locationType === "hybrid"
-                ? "Hybrid"
-                : "In-Person"}
+                  ? "Hybrid"
+                  : "In-Person"}
             </Badge>
           </div>
         </div>

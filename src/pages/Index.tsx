@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { 
-  ArrowRight, 
-  Search, 
-  Calendar, 
-  Users, 
+import {
+  ArrowRight,
+  Search,
+  Calendar,
+  Users,
   Ticket,
   QrCode,
   Mail,
@@ -38,20 +38,29 @@ const iconMap: Record<string, typeof Music> = {
 };
 
 const colorMap: Record<string, string> = {
-  music: "hsl(20, 90%, 48%)",
-  tech: "hsl(200, 70%, 50%)",
-  food: "hsl(45, 90%, 50%)",
-  business: "hsl(260, 60%, 55%)",
-  health: "hsl(140, 60%, 45%)",
-  arts: "hsl(320, 70%, 55%)",
-  sports: "hsl(10, 80%, 55%)",
-  education: "hsl(180, 60%, 45%)",
+  music: "hsl(340, 75%, 55%)", // Pinkish Red (Better contrast)
+  tech: "hsl(220, 80%, 55%)",  // Rich Blue
+  food: "hsl(35, 90%, 45%)",   // Darker Orange/Gold for white text
+  business: "hsl(280, 60%, 55%)", // Purple
+  health: "hsl(160, 80%, 35%)", // Darker Green
+  arts: "hsl(300, 70%, 50%)",   // Magenta
+  sports: "hsl(10, 80%, 55%)",  // Red
+  education: "hsl(190, 90%, 40%)", // Dark Cyan
 };
 
 const Index = () => {
   const { data: events, isLoading } = useEvents();
-  
+
   const featuredEvents = (events || []).slice(0, 4);
+
+  // Compute category counts
+  const categoryCounts = (events || []).reduce((acc, event) => {
+    if (event.category) {
+      const slug = event.category.toLowerCase();
+      acc[slug] = (acc[slug] || 0) + 1;
+    }
+    return acc;
+  }, {} as Record<string, number>);
 
   return (
     <Layout>
@@ -65,7 +74,7 @@ const Index = () => {
           />
           <div className="absolute inset-0 bg-gradient-to-r from-background/95 via-background/80 to-background/60" />
         </div>
-        
+
         <div className="container relative py-20 md:py-32">
           <div className="max-w-2xl">
             <Badge className="mb-4" variant="secondary">
@@ -78,7 +87,7 @@ const Index = () => {
             <p className="mb-8 text-lg text-muted-foreground md:text-xl">
               India's premier platform for discovering local events, concerts, workshops, and meetups. Find your next experience today.
             </p>
-            
+
             <div className="flex flex-col gap-4 sm:flex-row">
               <Button size="lg" asChild className="text-base">
                 <Link to="/events">
@@ -121,7 +130,7 @@ const Index = () => {
               </Link>
             </Button>
           </div>
-          
+
           {isLoading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -129,12 +138,12 @@ const Index = () => {
           ) : (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {featuredEvents.map((event) => {
-                const lowestPrice = event.tickets.length > 0 
-                  ? Math.min(...event.tickets.map(t => t.price)) 
+                const lowestPrice = event.tickets.length > 0
+                  ? Math.min(...event.tickets.map(t => t.price))
                   : 0;
                 const isFree = lowestPrice === 0;
                 const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
-                
+
                 return (
                   <EventCard
                     key={event.id}
@@ -155,7 +164,7 @@ const Index = () => {
               })}
             </div>
           )}
-          
+
           <div className="mt-8 text-center sm:hidden">
             <Button variant="outline" asChild>
               <Link to="/events">
@@ -174,15 +183,15 @@ const Index = () => {
             <h2 className="font-serif text-3xl font-bold text-foreground">Browse by Category</h2>
             <p className="mt-2 text-muted-foreground">Find events that match your interests</p>
           </div>
-          
+
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-8">
             {categories.map((category) => (
               <CategoryCard
                 key={category.slug}
                 name={category.name}
                 icon={iconMap[category.slug] || Calendar}
-                eventCount={category.eventCount}
-                color={colorMap[category.slug] || "hsl(20, 90%, 48%)"}
+                eventCount={categoryCounts[category.slug] || 0}
+                color={colorMap[category.slug] || "hsl(220, 15%, 50%)"}
                 slug={category.slug}
               />
             ))}
@@ -197,7 +206,7 @@ const Index = () => {
             <h2 className="font-serif text-3xl font-bold text-foreground">How It Works</h2>
             <p className="mt-2 text-muted-foreground">Find and register for events in minutes</p>
           </div>
-          
+
           <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
             {[
               {
