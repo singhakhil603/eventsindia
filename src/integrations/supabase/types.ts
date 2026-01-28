@@ -272,36 +272,45 @@ export type Database = {
           checked_in_at: string | null
           created_at: string
           event_id: string
+          guest_email: string | null
+          guest_name: string | null
+          guest_phone: string | null
           id: string
           payment_status: Database["public"]["Enums"]["payment_status"]
           qr_code: string
           registration_data: Json | null
           ticket_id: string | null
-          user_id: string
+          user_id: string | null
         }
         Insert: {
           checked_in?: boolean
           checked_in_at?: string | null
           created_at?: string
           event_id: string
+          guest_email?: string | null
+          guest_name?: string | null
+          guest_phone?: string | null
           id?: string
           payment_status?: Database["public"]["Enums"]["payment_status"]
           qr_code: string
           registration_data?: Json | null
           ticket_id?: string | null
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           checked_in?: boolean
           checked_in_at?: string | null
           created_at?: string
           event_id?: string
+          guest_email?: string | null
+          guest_name?: string | null
+          guest_phone?: string | null
           id?: string
           payment_status?: Database["public"]["Enums"]["payment_status"]
           qr_code?: string
           registration_data?: Json | null
           ticket_id?: string | null
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: [
           {
