@@ -49,11 +49,16 @@ const EventCard = ({
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
           <div className="absolute left-3 top-3 flex gap-2">
-            <Badge variant="secondary" className="bg-card/90 backdrop-blur-sm">
+            <Badge
+              variant="secondary"
+              className="bg-black/60 text-white backdrop-blur-md border-none hover:bg-black/70"
+            >
               {category}
             </Badge>
             {isFree ? (
-              <Badge className="bg-accent text-accent-foreground">Free</Badge>
+              <Badge className="bg-green-600 text-white hover:bg-green-700 border-none">
+                Free
+              </Badge>
             ) : (
               <Badge className="bg-primary text-primary-foreground">
                 <IndianRupee className="mr-0.5 h-3 w-3" />
