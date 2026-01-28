@@ -12,30 +12,33 @@ const VALID_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'AUD', 'CAD'
 // Maximum allowed amount (10 lakh INR)
 const MAX_AMOUNT = 1000000;
 
+// Guest ticket limit per email per event (will be customizable by host later)
+const MAX_GUEST_TICKETS_PER_EMAIL = 5;
+
 // Rate limiting configuration
 const RATE_LIMIT_WINDOW_MS = 3600000; // 1 hour
 const MAX_ORDERS_PER_USER = 10;
 const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
 
 /**
- * Check rate limit for a user
+ * Check rate limit for a user/email
  * Returns true if rate limited, false otherwise
  */
-function isRateLimited(userId: string): boolean {
+function isRateLimited(identifier: string): boolean {
   const now = Date.now();
-  const userLimit = rateLimitMap.get(userId);
-  
-  if (!userLimit || now - userLimit.windowStart > RATE_LIMIT_WINDOW_MS) {
+  const limit = rateLimitMap.get(identifier);
+
+  if (!limit || now - limit.windowStart > RATE_LIMIT_WINDOW_MS) {
     // New window
-    rateLimitMap.set(userId, { count: 1, windowStart: now });
+    rateLimitMap.set(identifier, { count: 1, windowStart: now });
     return false;
   }
-  
-  if (userLimit.count >= MAX_ORDERS_PER_USER) {
+
+  if (limit.count >= MAX_ORDERS_PER_USER) {
     return true;
   }
-  
-  userLimit.count++;
+
+  limit.count++;
   return false;
 }
 
@@ -63,6 +66,22 @@ function generateSecureQRCode(): string {
   return `REG-${uuid}`;
 }
 
+/**
+ * Validate email format
+ */
+function isValidEmail(email: string): boolean {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return emailRegex.test(email);
+}
+
+/**
+ * Validate phone format (10 digits)
+ */
+function isValidPhone(phone: string): boolean {
+  const cleaned = phone.replace(/\D/g, '');
+  return cleaned.length === 10;
+}
+
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -71,12 +90,16 @@ serve(async (req) => {
 
   try {
     const body = await req.json();
-    const { ticketId, eventId, ticketPrice, platformFee, amount, currency = 'INR' } = body;
-    
+    const {
+      ticketId, eventId, ticketPrice, platformFee, amount, currency = 'INR',
+      // Guest checkout fields
+      name, email, phone
+    } = body;
+
     console.log('[CREATE_ORDER] Request received');
 
     // === INPUT VALIDATION ===
-    
+
     // Validate ticketId is a valid UUID
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!ticketId || typeof ticketId !== 'string' || !uuidRegex.test(ticketId)) {
@@ -138,34 +161,65 @@ serve(async (req) => {
       );
     }
 
-    // Get user from auth header
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ error: 'Authorization required' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // Verify user token
-    const token = authHeader.replace('Bearer ', '');
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    
-    if (authError || !user) {
-      console.error('[CREATE_ORDER] Auth verification failed');
-      return new Response(
-        JSON.stringify({ error: 'Invalid authentication' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    // === AUTHENTICATION (Optional for guest checkout) ===
+    const authHeader = req.headers.get('Authorization');
+    let profile: { id: string; email: string | null; name: string | null } | null = null;
+    let guestInfo: { name: string; email: string; phone: string } | null = null;
+
+    if (authHeader) {
+      // Try to authenticate user
+      const token = authHeader.replace('Bearer ', '');
+      const { data: { user } } = await supabase.auth.getUser(token);
+
+      if (user) {
+        const { data } = await supabase
+          .from('profiles')
+          .select('id, email, name')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        profile = data;
+      }
     }
 
+    // If not authenticated, require guest details
+    if (!profile) {
+      // Validate guest details
+      if (!name || typeof name !== 'string' || name.trim().length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'Name is required for guest checkout' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (!email || typeof email !== 'string' || !isValidEmail(email.trim())) {
+        return new Response(
+          JSON.stringify({ error: 'Valid email is required for guest checkout' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (!phone || typeof phone !== 'string' || !isValidPhone(phone.trim())) {
+        return new Response(
+          JSON.stringify({ error: 'Valid 10-digit phone number is required for guest checkout' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      guestInfo = {
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim().replace(/\D/g, ''),
+      };
+    }
+
+    // Rate limiting identifier
+    const rateLimitId = profile?.id || guestInfo?.email || 'unknown';
+
     // === RATE LIMITING ===
-    if (isRateLimited(user.id)) {
-      console.warn('[CREATE_ORDER] Rate limit exceeded for user');
+    if (isRateLimited(rateLimitId)) {
+      console.warn('[CREATE_ORDER] Rate limit exceeded');
       return new Response(
         JSON.stringify({ error: 'Too many requests. Please try again later.' }),
         { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -173,7 +227,7 @@ serve(async (req) => {
     }
 
     // === BUSINESS LOGIC VALIDATION ===
-    
+
     // Verify ticket exists, belongs to event, and price matches
     const { data: ticket, error: ticketError } = await supabase
       .from('tickets')
@@ -257,35 +311,38 @@ serve(async (req) => {
       );
     }
 
-    // Get user's profile
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('id, email, name')
-      .eq('user_id', user.id)
-      .maybeSingle();
+    // Check for existing registration (different logic for authenticated vs guest)
+    if (profile) {
+      // Authenticated user: check by user_id
+      const { data: existingReg } = await supabase
+        .from('registrations')
+        .select('id, payment_status')
+        .eq('event_id', eventId)
+        .eq('user_id', profile.id)
+        .eq('payment_status', 'completed')
+        .maybeSingle();
 
-    if (profileError || !profile) {
-      console.error('[CREATE_ORDER] Profile fetch failed');
-      return new Response(
-        JSON.stringify({ error: 'User profile not found' }),
-        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
+      if (existingReg) {
+        return new Response(
+          JSON.stringify({ error: 'Already registered for this event' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    } else if (guestInfo) {
+      // Guest: check ticket limit by email (5 per event)
+      const { count, error: countError } = await supabase
+        .from('registrations')
+        .select('id', { count: 'exact', head: true })
+        .eq('event_id', eventId)
+        .eq('guest_email', guestInfo.email)
+        .eq('payment_status', 'completed');
 
-    // Check for existing registration
-    const { data: existingReg } = await supabase
-      .from('registrations')
-      .select('id, payment_status')
-      .eq('event_id', eventId)
-      .eq('user_id', profile.id)
-      .eq('payment_status', 'completed')
-      .maybeSingle();
-
-    if (existingReg) {
-      return new Response(
-        JSON.stringify({ error: 'Already registered for this event' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      if (!countError && count !== null && count >= MAX_GUEST_TICKETS_PER_EMAIL) {
+        return new Response(
+          JSON.stringify({ error: `Maximum ${MAX_GUEST_TICKETS_PER_EMAIL} tickets per email for this event` }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
     }
 
     // Create Razorpay order
@@ -296,7 +353,8 @@ serve(async (req) => {
       notes: {
         ticket_id: ticketId,
         event_id: eventId,
-        user_id: profile.id,
+        user_id: profile?.id || null,
+        guest_email: guestInfo?.email || null,
       },
     };
 
@@ -326,20 +384,29 @@ serve(async (req) => {
     const qrCode = generateSecureQRCode();
 
     // Create registration with pending payment
+    const registrationData: Record<string, unknown> = {
+      event_id: eventId,
+      ticket_id: ticketId,
+      qr_code: qrCode,
+      payment_status: 'pending',
+    };
+
+    if (profile) {
+      registrationData.user_id = profile.id;
+    } else if (guestInfo) {
+      registrationData.guest_name = guestInfo.name;
+      registrationData.guest_email = guestInfo.email;
+      registrationData.guest_phone = guestInfo.phone;
+    }
+
     const { data: registration, error: regError } = await supabase
       .from('registrations')
-      .insert({
-        event_id: eventId,
-        user_id: profile.id,
-        ticket_id: ticketId,
-        qr_code: qrCode,
-        payment_status: 'pending',
-      })
+      .insert(registrationData)
       .select()
       .single();
 
     if (regError) {
-      console.error('[CREATE_ORDER] Registration creation failed');
+      console.error('[CREATE_ORDER] Registration creation failed', regError);
       return new Response(
         JSON.stringify({ error: 'Unable to process request' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -361,6 +428,11 @@ serve(async (req) => {
       // Don't fail the request, the webhook will handle this
     }
 
+    // Prefill data for Razorpay checkout
+    const prefillName = profile?.name || guestInfo?.name || '';
+    const prefillEmail = profile?.email || guestInfo?.email || '';
+    const prefillPhone = guestInfo?.phone || '';
+
     return new Response(
       JSON.stringify({
         orderId: order.id,
@@ -369,14 +441,15 @@ serve(async (req) => {
         registrationId: registration.id,
         keyId: keyId,
         prefill: {
-          name: profile.name || '',
-          email: profile.email || user.email || '',
+          name: prefillName,
+          email: prefillEmail,
+          contact: prefillPhone,
         },
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
-    console.error('[CREATE_ORDER] Unexpected error');
+    console.error('[CREATE_ORDER] Unexpected error', error);
     return new Response(
       JSON.stringify({ error: 'Unable to process request' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

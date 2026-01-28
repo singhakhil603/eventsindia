@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
-import { 
-  Calendar, 
-  MapPin, 
-  Clock, 
+import {
+  Calendar,
+  MapPin,
+  Clock,
   IndianRupee,
   ChevronLeft,
   Download,
@@ -41,16 +41,16 @@ interface RegistrationData {
 const EventRegistration = () => {
   const { id } = useParams();
   const { toast } = useToast();
-  
+
   const [selectedTicket, setSelectedTicket] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
   const [registration, setRegistration] = useState<RegistrationData | null>(null);
-  
+
   // Form fields
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [formErrors, setFormErrors] = useState<{name?: string; email?: string; phone?: string}>({});
+  const [formErrors, setFormErrors] = useState<{ name?: string; email?: string; phone?: string }>({});
 
   const { data: event, isLoading: eventLoading } = useEvent(id || "");
 
@@ -84,23 +84,23 @@ const EventRegistration = () => {
 
   const validateForm = (): boolean => {
     const errors: typeof formErrors = {};
-    
+
     if (!name.trim()) {
       errors.name = "Name is required";
     }
-    
+
     if (!email.trim()) {
       errors.email = "Email is required";
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       errors.email = "Please enter a valid email";
     }
-    
+
     if (!phone.trim()) {
       errors.phone = "Phone number is required";
     } else if (!/^[0-9]{10}$/.test(phone.replace(/\D/g, ''))) {
       errors.phone = "Please enter a valid 10-digit phone number";
     }
-    
+
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -118,10 +118,10 @@ const EventRegistration = () => {
     }
 
     setIsLoading(true);
-    
+
     try {
       const ticketId = selectedTicket || event.tickets[0]?.id || null;
-      
+
       // Call edge function for free event registration
       if (isFreeEvent) {
         const { data, error } = await supabase.functions.invoke('register-free-event', {
@@ -165,11 +165,14 @@ const EventRegistration = () => {
             platformFee,
             amount: totalAmount,
             currency: 'INR',
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
           },
         });
 
         if (error) throw error;
-        
+
         // Open Razorpay checkout
         const options = {
           key: data.keyId,
@@ -237,7 +240,7 @@ const EventRegistration = () => {
         razorpay.open();
         return; // Don't show success toast yet for paid events
       }
-      
+
       toast({
         title: "Registration successful!",
         description: "Your ticket has been generated. Check your email for confirmation.",
@@ -256,34 +259,34 @@ const EventRegistration = () => {
 
   const downloadQRCode = () => {
     if (!registration?.qr_code) return;
-    
+
     const svg = document.getElementById("qr-code-svg");
     if (!svg) return;
-    
+
     const svgData = new XMLSerializer().serializeToString(svg);
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     const img = new Image();
-    
+
     img.onload = () => {
       canvas.width = img.width;
       canvas.height = img.height;
       ctx?.drawImage(img, 0, 0);
-      
+
       const pngFile = canvas.toDataURL("image/png");
       const downloadLink = document.createElement("a");
       downloadLink.download = `ticket-${event.title.replace(/\s+/g, "-").toLowerCase()}.png`;
       downloadLink.href = pngFile;
       downloadLink.click();
     };
-    
+
     img.src = "data:image/svg+xml;base64," + btoa(svgData);
   };
 
   // Show confirmation after registration
   if (registration) {
     const selectedTicketData = event.tickets.find(t => t.id === registration.ticket_id);
-    
+
     return (
       <Layout>
         <div className="container max-w-2xl py-8">
@@ -293,7 +296,7 @@ const EventRegistration = () => {
               <h1 className="text-2xl font-bold">Registration Confirmed!</h1>
               <p className="mt-2 opacity-90">Your ticket is ready</p>
             </div>
-            
+
             <CardContent className="p-6">
               {/* Attendee Info */}
               <div className="mb-6 rounded-lg border border-border bg-muted/50 p-4">
@@ -491,8 +494,8 @@ const EventRegistration = () => {
                       className="space-y-3"
                     >
                       {event.tickets.map((ticket) => {
-                        const remainingSeats = ticket.quantity !== null 
-                          ? ticket.quantity - ticket.sold_count 
+                        const remainingSeats = ticket.quantity !== null
+                          ? ticket.quantity - ticket.sold_count
                           : null;
                         const isSoldOut = remainingSeats !== null && remainingSeats <= 0;
 
@@ -500,13 +503,12 @@ const EventRegistration = () => {
                           <Label
                             key={ticket.id}
                             htmlFor={ticket.id}
-                            className={`flex cursor-pointer items-center justify-between rounded-lg border p-4 transition-colors ${
-                              selectedTicket === ticket.id
+                            className={`flex cursor-pointer items-center justify-between rounded-lg border p-4 transition-colors ${selectedTicket === ticket.id
                                 ? "border-primary bg-primary/5"
                                 : isSoldOut
-                                ? "border-border bg-muted/30 opacity-60 cursor-not-allowed"
-                                : "border-border hover:border-primary"
-                            }`}
+                                  ? "border-border bg-muted/30 opacity-60 cursor-not-allowed"
+                                  : "border-border hover:border-primary"
+                              }`}
                           >
                             <div className="flex items-center gap-3">
                               <RadioGroupItem

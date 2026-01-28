@@ -18,17 +18,17 @@ const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
   const ipLimit = rateLimitMap.get(ip);
-  
+
   if (!ipLimit || now - ipLimit.windowStart > RATE_LIMIT_WINDOW_MS) {
     // New window
     rateLimitMap.set(ip, { count: 1, windowStart: now });
     return false;
   }
-  
+
   if (ipLimit.count >= MAX_VERIFICATIONS_PER_IP) {
     return true;
   }
-  
+
   ipLimit.count++;
   return false;
 }
@@ -36,15 +36,15 @@ function isRateLimited(ip: string): boolean {
 // Constant-time comparison to prevent timing attacks
 function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
-  
+
   const aBytes = new TextEncoder().encode(a);
   const bBytes = new TextEncoder().encode(b);
-  
+
   let result = 0;
   for (let i = 0; i < aBytes.length; i++) {
     result |= aBytes[i] ^ bBytes[i];
   }
-  
+
   return result === 0;
 }
 
@@ -56,9 +56,9 @@ serve(async (req) => {
 
   try {
     // Get client IP for rate limiting
-    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 
-                     req.headers.get('cf-connecting-ip') || 
-                     'unknown';
+    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      req.headers.get('cf-connecting-ip') ||
+      'unknown';
 
     // Check rate limit
     if (isRateLimited(clientIP)) {
@@ -70,17 +70,17 @@ serve(async (req) => {
     }
 
     const body = await req.json();
-    const { 
-      razorpay_order_id, 
-      razorpay_payment_id, 
+    const {
+      razorpay_order_id,
+      razorpay_payment_id,
       razorpay_signature,
-      registration_id 
+      registration_id
     } = body;
 
     console.log('[VERIFY_PAYMENT] Request received');
 
     // === INPUT VALIDATION ===
-    
+
     // Validate razorpay_order_id format (starts with order_)
     if (!razorpay_order_id || typeof razorpay_order_id !== 'string' || !razorpay_order_id.startsWith('order_')) {
       return new Response(
@@ -145,7 +145,7 @@ serve(async (req) => {
     const supabase = createClient(supabaseUrl, supabaseKey);
 
     // === BUSINESS LOGIC VALIDATION ===
-    
+
     // Verify the payment record exists and matches the order
     const { data: paymentRecord, error: paymentLookupError } = await supabase
       .from('payments')
@@ -210,7 +210,7 @@ serve(async (req) => {
       .from('registrations')
       .update({ payment_status: 'completed' })
       .eq('id', registration_id)
-      .select('id, qr_code, event_id, ticket_id')
+      .select('id, qr_code, event_id, ticket_id, guest_name, guest_email, guest_phone, user_id')
       .single();
 
     if (regError) {
@@ -224,12 +224,37 @@ serve(async (req) => {
     // Increment sold_count for the ticket (with registration validation)
     if (registration?.ticket_id) {
       try {
-        await supabase.rpc('increment_ticket_sold_count', { 
+        await supabase.rpc('increment_ticket_sold_count', {
           ticket_uuid: registration.ticket_id,
           registration_uuid: registration.id
         });
       } catch (rpcError) {
         console.error('[VERIFY_PAYMENT] Failed to increment ticket count');
+      }
+    }
+
+    // Send confirmation email for guest registrations
+    if (registration?.guest_email && !registration?.user_id) {
+      try {
+        // Get event title for email
+        const { data: eventData } = await supabase
+          .from('events')
+          .select('title')
+          .eq('id', registration.event_id)
+          .single();
+
+        await supabase.functions.invoke('send-registration-email', {
+          body: {
+            registrationId: registration.id,
+            eventTitle: eventData?.title || 'Event',
+            guestName: registration.guest_name,
+            guestEmail: registration.guest_email,
+            qrCode: registration.qr_code,
+          },
+        });
+      } catch (emailError) {
+        console.error('[VERIFY_PAYMENT] Failed to send confirmation email', emailError);
+        // Don't fail the verification if email fails
       }
     }
 
@@ -257,7 +282,7 @@ async function generateHmacSha256(data: string, secret: string): Promise<string>
   const encoder = new TextEncoder();
   const keyData = encoder.encode(secret);
   const messageData = encoder.encode(data);
-  
+
   const cryptoKey = await crypto.subtle.importKey(
     'raw',
     keyData,
@@ -265,7 +290,7 @@ async function generateHmacSha256(data: string, secret: string): Promise<string>
     false,
     ['sign']
   );
-  
+
   const signature = await crypto.subtle.sign('HMAC', cryptoKey, messageData);
   const hashArray = Array.from(new Uint8Array(signature));
   return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
