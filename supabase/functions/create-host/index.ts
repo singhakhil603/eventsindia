@@ -55,29 +55,28 @@ serve(async (req) => {
         const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
         const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-        // Check if user already exists
+        // Check if host already exists in hosts table
+        const { data: existingHost } = await supabase
+            .from("hosts")
+            .select("id")
+            .eq("email", email)
+            .maybeSingle();
+
+        if (existingHost) {
+            throw new Error(`A host with email ${email} already exists`);
+        }
+
+        // Check if auth user already exists
         const { data: existingUsers } = await supabase.auth.admin.listUsers();
         const existingUser = existingUsers?.users?.find(u => u.email === email);
 
         let userId: string;
 
         if (existingUser) {
-            // User already exists - check if already a host
-            const { data: existingProfile } = await supabase
-                .from("profiles")
-                .select("id, name")
-                .eq("user_id", existingUser.id)
-                .single();
-
-            if (existingProfile && existingProfile.name) {
-                throw new Error(`A host with email ${email} already exists`);
-            }
-
-            // User exists but profile incomplete - update it
             userId = existingUser.id;
-            console.log("Updating existing user to host:", userId);
+            console.log("Using existing auth user:", userId);
         } else {
-            // Create new user
+            // Create new auth user
             const { data: userData, error: createError } = await supabase.auth.admin.createUser({
                 email,
                 password,
@@ -88,12 +87,13 @@ serve(async (req) => {
             if (createError) throw createError;
             if (!userData.user) throw new Error("User creation failed");
             userId = userData.user.id;
+            console.log("Created new auth user:", userId);
         }
 
         // Wait briefly for trigger to create profile
         await new Promise(resolve => setTimeout(resolve, 500));
 
-        // Upsert Profile with Host Details
+        // Upsert Profile
         const { error: profileError } = await supabase
             .from("profiles")
             .upsert({
@@ -104,12 +104,35 @@ serve(async (req) => {
                 email: email,
             }, { onConflict: 'user_id' });
 
-        if (profileError) throw profileError;
+        if (profileError) {
+            console.error("Profile upsert error:", profileError);
+            throw profileError;
+        }
+
+        // Insert into hosts table
+        const { data: hostData, error: hostError } = await supabase
+            .from("hosts")
+            .insert({
+                name: name,
+                email: email,
+                phone: phone || null,
+                bio: bio || null,
+            })
+            .select("id")
+            .single();
+
+        if (hostError) {
+            console.error("Host insert error:", hostError);
+            throw hostError;
+        }
+
+        console.log("Host created successfully:", hostData.id);
 
         return new Response(
             JSON.stringify({
                 success: true,
                 userId: userId,
+                hostId: hostData.id,
                 message: "Host created successfully"
             }),
             { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
