@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import HostManagement from "@/components/admin/HostManagement";
 
 interface EventWithStats {
   id: string;
@@ -40,12 +41,23 @@ interface HostProfile {
   } | null;
 }
 
+interface AllHostsData {
+  id: string;
+  profile_id: string;
+  status: string | null;
+  profiles: {
+    name: string | null;
+    email: string | null;
+  } | null;
+}
+
 export default function AdminDashboard() {
   const { isAdminAuthenticated, adminLogout, adminRole, hostId } = useAdminAuth();
   const navigate = useNavigate();
   const [events, setEvents] = useState<EventWithStats[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hosts, setHosts] = useState<HostProfile[]>([]);
+  const [allHosts, setAllHosts] = useState<AllHostsData[]>([]);
   const [selectedHostId, setSelectedHostId] = useState<string>("");
   const [newHostPassword, setNewHostPassword] = useState("");
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
@@ -59,11 +71,12 @@ export default function AdminDashboard() {
     fetchEvents();
     if (adminRole === "admin") {
       fetchHosts();
+      fetchAllHosts();
     }
   }, [isAdminAuthenticated, navigate, adminRole]);
 
   const fetchHosts = async () => {
-    // Fetch hosts with joined profile data
+    // Fetch active hosts with joined profile data (for password dialog)
     const { data: hostsData } = await supabase
       .from("hosts")
       .select(`
@@ -72,7 +85,19 @@ export default function AdminDashboard() {
       `)
       .eq("status", "active");
 
-    setHosts(hostsData || []);
+    setHosts((hostsData as HostProfile[]) || []);
+  };
+
+  const fetchAllHosts = async () => {
+    // Fetch ALL hosts (active and inactive) for host management
+    const { data: hostsData } = await supabase
+      .from("hosts")
+      .select(`
+        id, profile_id, status,
+        profiles!inner (name, email)
+      `);
+
+    setAllHosts((hostsData as AllHostsData[]) || []);
   };
 
   const fetchEvents = async () => {
@@ -433,6 +458,17 @@ export default function AdminDashboard() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Host Management Section - Admin Only */}
+            {adminRole === "admin" && (
+              <HostManagement 
+                hosts={allHosts} 
+                onHostsChange={() => {
+                  fetchHosts();
+                  fetchAllHosts();
+                }} 
+              />
+            )}
 
             {/* Events Tabs */}
             <Tabs defaultValue="upcoming" className="space-y-4">
