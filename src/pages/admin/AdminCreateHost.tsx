@@ -8,7 +8,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
-import { supabase } from "@/integrations/supabase/client";
 
 export default function AdminCreateHost() {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,17 +34,31 @@ export default function AdminCreateHost() {
 
     setIsSubmitting(true);
     try {
-      const { data, error } = await supabase.functions.invoke("create-host", {
-        body: {
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
-          password: password,
-          phone: phone.trim() || null,
-          bio: bio.trim() || null,
-        }
-      });
+      const adminToken = sessionStorage.getItem("admin_access_token");
+      if (!adminToken) {
+        throw new Error("Admin session expired. Please login again.");
+      }
 
-      if (error) throw error;
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-host`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({
+            name: name.trim(),
+            email: email.trim().toLowerCase(),
+            password: password,
+            phone: phone.trim() || null,
+            bio: bio.trim() || null,
+          }),
+        }
+      );
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to create host");
       if (!data.success) throw new Error(data.error || "Failed to create host");
 
 
