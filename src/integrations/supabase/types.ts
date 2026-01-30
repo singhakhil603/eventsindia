@@ -86,41 +86,6 @@ export type Database = {
           },
         ]
       }
-      host_passwords: {
-        Row: {
-          created_at: string
-          host_id: string | null
-          hosts_id: string | null
-          id: string
-          password: string
-          updated_at: string
-        }
-        Insert: {
-          created_at?: string
-          host_id?: string | null
-          hosts_id?: string | null
-          id?: string
-          password: string
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          host_id?: string | null
-          hosts_id?: string | null
-          id?: string
-          password?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "host_passwords_hosts_id_fkey"
-            columns: ["hosts_id"]
-            isOneToOne: false
-            referencedRelation: "hosts"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       hosts: {
         Row: {
           avatar_url: string | null
@@ -129,7 +94,10 @@ export type Database = {
           email: string
           id: string
           name: string
+          password: string | null
           phone: string | null
+          profile_id: string | null
+          status: string | null
           updated_at: string
         }
         Insert: {
@@ -139,7 +107,10 @@ export type Database = {
           email: string
           id?: string
           name: string
+          password?: string | null
           phone?: string | null
+          profile_id?: string | null
+          status?: string | null
           updated_at?: string
         }
         Update: {
@@ -149,10 +120,21 @@ export type Database = {
           email?: string
           id?: string
           name?: string
+          password?: string | null
           phone?: string | null
+          profile_id?: string | null
+          status?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "hosts_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       payments: {
         Row: {
@@ -204,6 +186,7 @@ export type Database = {
           id: string
           name: string | null
           phone: string | null
+          role: string | null
           updated_at: string
           user_id: string
         }
@@ -215,6 +198,7 @@ export type Database = {
           id?: string
           name?: string | null
           phone?: string | null
+          role?: string | null
           updated_at?: string
           user_id: string
         }
@@ -226,6 +210,7 @@ export type Database = {
           id?: string
           name?: string | null
           phone?: string | null
+          role?: string | null
           updated_at?: string
           user_id?: string
         }
