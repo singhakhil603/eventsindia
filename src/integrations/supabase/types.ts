@@ -475,6 +475,7 @@ export type Database = {
     }
     Functions: {
       get_own_profile_id: { Args: never; Returns: string }
+      hash_password: { Args: { plain_password: string }; Returns: string }
       increment_ticket_sold_count: {
         Args: { registration_uuid: string; ticket_uuid: string }
         Returns: undefined
@@ -484,6 +485,13 @@ export type Database = {
         Returns: boolean
       }
       is_own_profile: { Args: { profile_id: string }; Returns: boolean }
+      verify_host_password: {
+        Args: { input_password: string }
+        Returns: {
+          host_id: string
+          hosts_id: string
+        }[]
+      }
     }
     Enums: {
       billing_cycle: "monthly" | "quarterly" | "yearly"

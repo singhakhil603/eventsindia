@@ -27,18 +27,26 @@ serve(async (req) => {
         const { data: registration, error: fetchError } = await supabase
             .from("registrations")
             .select(`
-        id,
-        event_id,
-        checked_in,
-        checked_in_at,
-        guest_name,
-        user_id,
-        events (
-          title
-        )
-      `)
+                id,
+                event_id,
+                checked_in,
+                checked_in_at,
+                guest_name,
+                user_id,
+                events!inner (
+                    title
+                )
+            `)
             .eq("qr_code", qrCode)
-            .single();
+            .single() as { data: {
+                id: string;
+                event_id: string;
+                checked_in: boolean;
+                checked_in_at: string | null;
+                guest_name: string | null;
+                user_id: string | null;
+                events: { title: string };
+            } | null; error: any };
 
         if (fetchError || !registration) {
             return new Response(

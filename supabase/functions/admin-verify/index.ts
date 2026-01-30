@@ -56,26 +56,27 @@ serve(async (req) => {
       );
     }
 
-    // 2. Check Host Password
+    // 2. Check Host Password using secure function (bypasses RLS)
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    const { data: hostPassword, error } = await supabase
-      .from("host_passwords")
-      .select("host_id, hosts_id") // Fetch both to see which one is linked
-      .eq("password", password)
-      .maybeSingle();
+    // Use the security definer function to verify passwords securely
+    const { data: hostPasswordResult, error } = await supabase
+      .rpc("verify_host_password", { input_password: password });
 
     if (error) {
       console.error("Error checking host password:", error);
       throw error;
     }
 
+    // The function returns an array of results
+    const hostPassword = hostPasswordResult && hostPasswordResult.length > 0 
+      ? hostPasswordResult[0] 
+      : null;
+
     if (hostPassword) {
       // Logic: Prefer host_id (Profile) but fallback to hosts_id (Standalone)
-      // For the token 'sub', we use whichever ID is relevant. 
-      // This matches the RLS policies: host_id = sub OR host_ref = sub
       const effectiveHostId = hostPassword.host_id || hostPassword.hosts_id;
 
       console.log("Host login successful for:", effectiveHostId);
@@ -84,7 +85,7 @@ serve(async (req) => {
         sub: effectiveHostId,
         role: "authenticated",
         app_role: "host",
-        host_id: effectiveHostId, // Redundant but helpful claim
+        host_id: effectiveHostId,
         exp: getNumericDate(60 * 60 * 24), // 24 hours
       }, key);
 
