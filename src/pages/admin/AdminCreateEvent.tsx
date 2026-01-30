@@ -59,7 +59,7 @@ interface FormErrors {
   hostId?: string;
 }
 
-interface HostProfile {
+interface HostOption {
   id: string; // hosts.id
   profile_id: string;
   profiles: {
@@ -76,7 +76,7 @@ export default function AdminCreateEvent() {
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string>("");
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
-  const [hosts, setHosts] = useState<HostProfile[]>([]);
+  const [hosts, setHosts] = useState<HostOption[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
   const { isAdminAuthenticated, adminRole, hostId: adminHostId } = useAdminAuth();
