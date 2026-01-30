@@ -55,41 +55,61 @@ serve(async (req) => {
         const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
         const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-        // Create User
-        const { data: userData, error: createError } = await supabase.auth.admin.createUser({
-            email,
-            password,
-            email_confirm: true,
-            user_metadata: { name },
-        });
+        // Check if user already exists
+        const { data: existingUsers } = await supabase.auth.admin.listUsers();
+        const existingUser = existingUsers?.users?.find(u => u.email === email);
 
-        if (createError) throw createError;
-        if (!userData.user) throw new Error("User creation failed");
+        let userId: string;
 
-        // Profile creation is handled by trigger (usually), but we need to update it with role='host'
-        // wait a bit for trigger? Or just Upsert?
-        // Trigger `handle_new_user` inserts basic profile.
-        // We should Update it.
+        if (existingUser) {
+            // User already exists - check if already a host
+            const { data: existingProfile } = await supabase
+                .from("profiles")
+                .select("id, name")
+                .eq("user_id", existingUser.id)
+                .single();
 
-        const userId = userData.user.id;
+            if (existingProfile && existingProfile.name) {
+                throw new Error(`A host with email ${email} already exists`);
+            }
 
-        // Update Profile with Role and Details
+            // User exists but profile incomplete - update it
+            userId = existingUser.id;
+            console.log("Updating existing user to host:", userId);
+        } else {
+            // Create new user
+            const { data: userData, error: createError } = await supabase.auth.admin.createUser({
+                email,
+                password,
+                email_confirm: true,
+                user_metadata: { name },
+            });
+
+            if (createError) throw createError;
+            if (!userData.user) throw new Error("User creation failed");
+            userId = userData.user.id;
+        }
+
+        // Wait briefly for trigger to create profile
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        // Upsert Profile with Host Details
         const { error: profileError } = await supabase
             .from("profiles")
-            .update({
-                role: "host",
+            .upsert({
+                user_id: userId,
                 name: name,
                 bio: bio,
                 phone: phone,
-            })
-            .eq("user_id", userId);
+                email: email,
+            }, { onConflict: 'user_id' });
 
         if (profileError) throw profileError;
 
         return new Response(
             JSON.stringify({
                 success: true,
-                user: userData.user,
+                userId: userId,
                 message: "Host created successfully"
             }),
             { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
