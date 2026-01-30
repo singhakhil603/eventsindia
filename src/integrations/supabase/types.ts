@@ -88,41 +88,26 @@ export type Database = {
       }
       hosts: {
         Row: {
-          avatar_url: string | null
-          bio: string | null
           created_at: string
-          email: string
           id: string
-          name: string
           password: string | null
-          phone: string | null
-          profile_id: string | null
+          profile_id: string
           status: string | null
           updated_at: string
         }
         Insert: {
-          avatar_url?: string | null
-          bio?: string | null
           created_at?: string
-          email: string
           id?: string
-          name: string
           password?: string | null
-          phone?: string | null
-          profile_id?: string | null
+          profile_id: string
           status?: string | null
           updated_at?: string
         }
         Update: {
-          avatar_url?: string | null
-          bio?: string | null
           created_at?: string
-          email?: string
           id?: string
-          name?: string
           password?: string | null
-          phone?: string | null
-          profile_id?: string | null
+          profile_id?: string
           status?: string | null
           updated_at?: string
         }
@@ -130,7 +115,7 @@ export type Database = {
           {
             foreignKeyName: "hosts_profile_id_fkey"
             columns: ["profile_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },

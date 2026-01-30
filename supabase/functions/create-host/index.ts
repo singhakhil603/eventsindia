@@ -64,15 +64,24 @@ serve(async (req) => {
         const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
         const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-        // Check if host already exists in hosts table
-        const { data: existingHost } = await supabase
-            .from("hosts")
-            .select("id")
+        // Check if a profile with this email already exists and is a host
+        const { data: existingProfile } = await supabase
+            .from("profiles")
+            .select("id, role")
             .eq("email", email)
             .maybeSingle();
 
-        if (existingHost) {
-            throw new Error(`A host with email ${email} already exists`);
+        if (existingProfile) {
+            // Check if this profile already has a hosts entry
+            const { data: existingHost } = await supabase
+                .from("hosts")
+                .select("id")
+                .eq("profile_id", existingProfile.id)
+                .maybeSingle();
+
+            if (existingHost) {
+                throw new Error(`A host with email ${email} already exists`);
+            }
         }
 
         // Check if auth user already exists
@@ -102,14 +111,14 @@ serve(async (req) => {
         // Wait briefly for trigger to create profile
         await new Promise(resolve => setTimeout(resolve, 500));
 
-        // Upsert Profile with role = 'host'
+        // Upsert Profile with role = 'host' and all profile data
         const { data: profileData, error: profileError } = await supabase
             .from("profiles")
             .upsert({
                 user_id: userId,
                 name: name,
-                bio: bio,
-                phone: phone,
+                bio: bio || null,
+                phone: phone || null,
                 email: email,
                 role: "host",
             }, { onConflict: 'user_id' })
@@ -126,14 +135,10 @@ serve(async (req) => {
         // Hash the password for storage in hosts table
         const hashedPassword = await hashPassword(password);
 
-        // Insert into hosts table with profile_id and hashed password
+        // Insert into hosts table (lean: only profile_id, password, status)
         const { data: hostData, error: hostError } = await supabase
             .from("hosts")
             .insert({
-                name: name,
-                email: email,
-                phone: phone || null,
-                bio: bio || null,
                 profile_id: profileData.id,
                 password: hashedPassword,
                 status: "active",
