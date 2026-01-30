@@ -14,13 +14,22 @@ export function useHosts() {
   return useQuery({
     queryKey: ["hosts"],
     queryFn: async (): Promise<Host[]> => {
+      // Query profiles table where role='host' - this is the canonical source for hosts
       const { data, error } = await supabase
-        .from("hosts")
+        .from("profiles")
         .select("id, name, email, phone, bio, avatar_url")
+        .eq("role", "host")
         .order("name");
 
       if (error) throw error;
-      return data || [];
+      return (data || []).map(p => ({
+        id: p.id,
+        name: p.name || "",
+        email: p.email || "",
+        phone: p.phone,
+        bio: p.bio,
+        avatar_url: p.avatar_url,
+      }));
     },
   });
 }
@@ -29,14 +38,36 @@ export function useHost(id: string) {
   return useQuery({
     queryKey: ["host", id],
     queryFn: async (): Promise<Host | null> => {
-      const { data, error } = await supabase
+      // First try profiles table (canonical source)
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("id, name, email, phone, bio, avatar_url")
+        .eq("id", id)
+        .eq("role", "host")
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (profile) {
+        return {
+          id: profile.id,
+          name: profile.name || "",
+          email: profile.email || "",
+          phone: profile.phone,
+          bio: profile.bio,
+          avatar_url: profile.avatar_url,
+        };
+      }
+
+      // Fallback to hosts table for legacy standalone hosts
+      const { data: legacyHost, error: legacyError } = await supabase
         .from("hosts")
         .select("id, name, email, phone, bio, avatar_url")
         .eq("id", id)
         .maybeSingle();
 
-      if (error) throw error;
-      return data;
+      if (legacyError) throw legacyError;
+      return legacyHost;
     },
     enabled: !!id,
   });

@@ -55,42 +55,91 @@ serve(async (req) => {
         const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
         const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-        // Create User
-        const { data: userData, error: createError } = await supabase.auth.admin.createUser({
-            email,
-            password,
-            email_confirm: true,
-            user_metadata: { name },
-        });
+        // Check if user already exists
+        const { data: existingUsers } = await supabase.auth.admin.listUsers();
+        const existingUser = existingUsers?.users?.find(u => u.email === email);
 
-        if (createError) throw createError;
-        if (!userData.user) throw new Error("User creation failed");
+        let userId: string;
+        let isNewUser = false;
 
-        // Profile creation is handled by trigger (usually), but we need to update it with role='host'
-        // wait a bit for trigger? Or just Upsert?
-        // Trigger `handle_new_user` inserts basic profile.
-        // We should Update it.
+        if (existingUser) {
+            // User exists - check if they're already a host
+            const { data: existingProfile } = await supabase
+                .from("profiles")
+                .select("role")
+                .eq("user_id", existingUser.id)
+                .single();
 
-        const userId = userData.user.id;
+            if (existingProfile?.role === "host") {
+                throw new Error("A host with this email already exists");
+            }
 
-        // Update Profile with Role and Details
-        const { error: profileError } = await supabase
+            // User exists but isn't a host yet - update them
+            userId = existingUser.id;
+            console.log("Existing user found, updating to host role:", userId);
+        } else {
+            // Create new user
+            const { data: userData, error: createError } = await supabase.auth.admin.createUser({
+                email,
+                password,
+                email_confirm: true,
+                user_metadata: { name },
+            });
+
+            if (createError) throw createError;
+            if (!userData.user) throw new Error("User creation failed");
+
+            userId = userData.user.id;
+            isNewUser = true;
+            console.log("New user created:", userId);
+        }
+
+        // Wait a moment for the trigger to create the profile (for new users)
+        if (isNewUser) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+
+        // Upsert Profile with Role and Details (handles both new and existing)
+        const { data: profileData, error: profileError } = await supabase
             .from("profiles")
-            .update({
+            .upsert({
+                user_id: userId,
                 role: "host",
                 name: name,
-                bio: bio,
-                phone: phone,
-            })
-            .eq("user_id", userId);
+                bio: bio || null,
+                phone: phone || null,
+            }, { onConflict: "user_id" })
+            .select("id")
+            .single();
 
         if (profileError) throw profileError;
+        if (!profileData) throw new Error("Failed to create/update profile");
+
+        const profileId = profileData.id;
+
+        // Hash the password using the same function as verify_host_password
+        const { data: hashedPassword, error: hashError } = await supabase
+            .rpc("hash_password", { plain_password: password });
+
+        if (hashError) throw hashError;
+
+        // Upsert host_passwords entry so the host can log in
+        const { error: passwordError } = await supabase
+            .from("host_passwords")
+            .upsert({
+                host_id: profileId,
+                password: hashedPassword,
+            }, { onConflict: "host_id" });
+
+        if (passwordError) throw passwordError;
+
+        console.log("Host password set for profile:", profileId);
 
         return new Response(
             JSON.stringify({
                 success: true,
-                user: userData.user,
-                message: "Host created successfully"
+                userId: userId,
+                message: isNewUser ? "Host created successfully" : "Existing user upgraded to host"
             }),
             { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );

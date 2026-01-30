@@ -59,9 +59,11 @@ export default function AdminDashboard() {
   }, [isAdminAuthenticated, navigate, adminRole]);
 
   const fetchHosts = async () => {
+    // Fetch hosts from profiles table (role='host') - this is the canonical source
     const { data: hostsData } = await supabase
-      .from("hosts")
+      .from("profiles")
       .select("id, name, email")
+      .eq("role", "host")
       .order("name");
 
     setHosts(hostsData || []);
