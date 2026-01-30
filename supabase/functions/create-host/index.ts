@@ -7,6 +7,15 @@ const corsHeaders = {
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// Hash password using the same algorithm as the database function
+async function hashPassword(password: string): Promise<string> {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(password + "eventplatform_salt_2024");
+    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
 serve(async (req) => {
     if (req.method === "OPTIONS") {
         return new Response(null, { headers: corsHeaders });
@@ -55,30 +64,28 @@ serve(async (req) => {
         const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
         const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-        // Check if user already exists
+        // Check if host already exists in hosts table
+        const { data: existingHost } = await supabase
+            .from("hosts")
+            .select("id")
+            .eq("email", email)
+            .maybeSingle();
+
+        if (existingHost) {
+            throw new Error(`A host with email ${email} already exists`);
+        }
+
+        // Check if auth user already exists
         const { data: existingUsers } = await supabase.auth.admin.listUsers();
         const existingUser = existingUsers?.users?.find(u => u.email === email);
 
         let userId: string;
-        let isNewUser = false;
 
         if (existingUser) {
-            // User exists - check if they're already a host
-            const { data: existingProfile } = await supabase
-                .from("profiles")
-                .select("role")
-                .eq("user_id", existingUser.id)
-                .single();
-
-            if (existingProfile?.role === "host") {
-                throw new Error("A host with this email already exists");
-            }
-
-            // User exists but isn't a host yet - update them
             userId = existingUser.id;
-            console.log("Existing user found, updating to host role:", userId);
+            console.log("Using existing auth user:", userId);
         } else {
-            // Create new user
+            // Create new auth user
             const { data: userData, error: createError } = await supabase.auth.admin.createUser({
                 email,
                 password,
@@ -88,58 +95,66 @@ serve(async (req) => {
 
             if (createError) throw createError;
             if (!userData.user) throw new Error("User creation failed");
-
             userId = userData.user.id;
-            isNewUser = true;
-            console.log("New user created:", userId);
+            console.log("Created new auth user:", userId);
         }
 
-        // Wait a moment for the trigger to create the profile (for new users)
-        if (isNewUser) {
-            await new Promise(resolve => setTimeout(resolve, 500));
-        }
+        // Wait briefly for trigger to create profile
+        await new Promise(resolve => setTimeout(resolve, 500));
 
-        // Upsert Profile with Role and Details (handles both new and existing)
+        // Upsert Profile with role = 'host'
         const { data: profileData, error: profileError } = await supabase
             .from("profiles")
             .upsert({
                 user_id: userId,
-                role: "host",
                 name: name,
-                bio: bio || null,
-                phone: phone || null,
-            }, { onConflict: "user_id" })
+                bio: bio,
+                phone: phone,
+                email: email,
+                role: "host",
+            }, { onConflict: 'user_id' })
             .select("id")
             .single();
 
-        if (profileError) throw profileError;
-        if (!profileData) throw new Error("Failed to create/update profile");
+        if (profileError) {
+            console.error("Profile upsert error:", profileError);
+            throw profileError;
+        }
 
-        const profileId = profileData.id;
+        console.log("Profile upserted:", profileData.id);
 
-        // Hash the password using the same function as verify_host_password
-        const { data: hashedPassword, error: hashError } = await supabase
-            .rpc("hash_password", { plain_password: password });
+        // Hash the password for storage in hosts table
+        const hashedPassword = await hashPassword(password);
 
-        if (hashError) throw hashError;
-
-        // Upsert host_passwords entry so the host can log in
-        const { error: passwordError } = await supabase
-            .from("host_passwords")
-            .upsert({
-                host_id: profileId,
+        // Insert into hosts table with profile_id and hashed password
+        const { data: hostData, error: hostError } = await supabase
+            .from("hosts")
+            .insert({
+                name: name,
+                email: email,
+                phone: phone || null,
+                bio: bio || null,
+                profile_id: profileData.id,
                 password: hashedPassword,
-            }, { onConflict: "host_id" });
+                status: "active",
+            })
+            .select("id")
+            .single();
 
-        if (passwordError) throw passwordError;
+        if (hostError) {
+            console.error("Host insert error:", hostError);
+            throw hostError;
+        }
 
-        console.log("Host password set for profile:", profileId);
+        console.log("Host created successfully:", hostData.id);
 
         return new Response(
             JSON.stringify({
                 success: true,
                 userId: userId,
-                message: isNewUser ? "Host created successfully" : "Existing user upgraded to host"
+                profileId: profileData.id,
+                hostId: hostData.id,
+                message: "Host created successfully"
             }),
             { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );

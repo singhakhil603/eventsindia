@@ -34,6 +34,7 @@ interface HostProfile {
   id: string;
   name: string | null;
   email: string | null;
+  status: string | null;
 }
 
 export default function AdminDashboard() {
@@ -59,11 +60,11 @@ export default function AdminDashboard() {
   }, [isAdminAuthenticated, navigate, adminRole]);
 
   const fetchHosts = async () => {
-    // Fetch hosts from profiles table (role='host') - this is the canonical source
+    // Fetch hosts from hosts table - this is now the canonical source
     const { data: hostsData } = await supabase
-      .from("profiles")
-      .select("id, name, email")
-      .eq("role", "host")
+      .from("hosts")
+      .select("id, name, email, status")
+      .eq("status", "active")
       .order("name");
 
     setHosts(hostsData || []);
@@ -153,13 +154,18 @@ export default function AdminDashboard() {
 
     setIsSavingPassword(true);
     try {
-      // Use upsert to set or update the password
+      // Hash the password before storing
+      const encoder = new TextEncoder();
+      const data = encoder.encode(newHostPassword + "eventplatform_salt_2024");
+      const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      const hashedPassword = hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+
+      // Update password directly in the hosts table
       const { error } = await supabase
-        .from("host_passwords")
-        .upsert({
-          host_id: selectedHostId,
-          password: newHostPassword,
-        }, { onConflict: "host_id" });
+        .from("hosts")
+        .update({ password: hashedPassword })
+        .eq("id", selectedHostId);
 
       if (error) throw error;
 
