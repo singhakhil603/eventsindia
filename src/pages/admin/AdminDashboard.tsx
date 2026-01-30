@@ -82,7 +82,7 @@ export default function AdminDashboard() {
         .from("events")
         .select(`
           id, title, start_date, end_date, location, location_type, status, category,
-          host_id
+          host_id, host_ref
         `)
         .order("start_date", { ascending: false });
 
@@ -95,14 +95,38 @@ export default function AdminDashboard() {
 
       if (eventsError) throw eventsError;
 
-      // Get host profiles
-      const hostIds = [...new Set(eventsData?.map(e => e.host_id) || [])];
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, name")
-        .in("id", hostIds);
+      // Get names for all hosts (canonical profiles and legacy standalone)
+      const directProfileIds = [...new Set(eventsData?.filter(e => e.host_id).map(e => e.host_id) || [])];
+      const legacyHostRefs = [...new Set(eventsData?.filter(e => e.host_ref).map(e => e.host_ref) || [])];
 
-      const profileMap = new Map(profiles?.map(p => [p.id, p.name]) || []);
+      // Map to store hostname by ID (can be profile ID or host ID)
+      const nameMap = new Map<string, string>();
+
+      // 1. Resolve from direct profile IDs (host_id)
+      if (directProfileIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from("profiles")
+          .select("id, name")
+          .in("id", directProfileIds);
+        profiles?.forEach(p => p.name && nameMap.set(p.id, p.name));
+      }
+
+      // 2. Resolve from host_ref (hosts table joined with profiles)
+      if (legacyHostRefs.length > 0) {
+        const { data: hostsWithProfiles } = await supabase
+          .from("hosts")
+          .select(`
+            id,
+            profiles (name)
+          `)
+          .in("id", legacyHostRefs);
+
+        hostsWithProfiles?.forEach(h => {
+          if (h.profiles && (h.profiles as any).name) {
+            nameMap.set(h.id, (h.profiles as any).name);
+          }
+        });
+      }
 
       // Get registrations for each event
       const { data: registrations } = await supabase
@@ -129,9 +153,14 @@ export default function AdminDashboard() {
         const eventPayments = payments?.filter(p => eventRegIds.includes(p.registration_id) && (p.status === "captured" || p.status === "created")) || [];
         const revenue = eventPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
+        // Resolve host name: prioritize host_ref match, then host_id match
+        const hostName = (event.host_ref ? nameMap.get(event.host_ref) : null) ||
+          (event.host_id ? nameMap.get(event.host_id) : null) ||
+          "Unknown";
+
         return {
           ...event,
-          host_name: profileMap.get(event.host_id) || "Unknown",
+          host_name: hostName,
           total_registrations: eventRegs.length,
           checked_in_count: checkedIn,
           total_revenue: revenue,

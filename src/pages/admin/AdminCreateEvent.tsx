@@ -60,9 +60,12 @@ interface FormErrors {
 }
 
 interface HostProfile {
-  id: string;
-  name: string | null;
-  email: string | null;
+  id: string; // hosts.id
+  profile_id: string;
+  profiles: {
+    name: string | null;
+    email: string | null;
+  } | null;
 }
 
 export default function AdminCreateEvent() {
@@ -106,7 +109,22 @@ export default function AdminCreateEvent() {
 
     // If host, set hostId automatically
     if (adminRole === "host" && adminHostId) {
-      setFormData(prev => ({ ...prev, hostId: adminHostId }));
+      // For hosts, adminHostId is the profile.id. We need the hosts.id (host_ref)
+      const fetchHostInfo = async () => {
+        const { data } = await supabase
+          .from("hosts")
+          .select("id")
+          .eq("profile_id", adminHostId)
+          .maybeSingle();
+
+        if (data) {
+          setFormData(prev => ({ ...prev, hostId: data.id }));
+        } else {
+          // Fallback if no host entry found yet
+          setFormData(prev => ({ ...prev, hostId: adminHostId }));
+        }
+      };
+      fetchHostInfo();
     } else {
       // Fetch hosts for admin to select
       fetchHosts();
@@ -114,11 +132,16 @@ export default function AdminCreateEvent() {
   }, [isAdminAuthenticated, navigate, adminRole, adminHostId]);
 
   const fetchHosts = async () => {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, name, email")
-      .order("name");
-    setHosts(profiles || []);
+    // Fetch hosts with joined profile data from hosts table
+    const { data: hostsData } = await supabase
+      .from("hosts")
+      .select(`
+        id, profile_id,
+        profiles (name, email)
+      `)
+      .eq("status", "active");
+
+    setHosts((hostsData as any) || []);
   };
 
   const updateFormData = (field: string, value: string) => {
@@ -293,7 +316,8 @@ export default function AdminCreateEvent() {
           meeting_link: formData.meetingLink.trim() || null,
           start_date: startDateTime,
           end_date: endDateTime,
-          host_id: hostIdToUse,
+          host_id: (hosts.find(h => h.id === hostIdToUse) as any)?.profile_id || (adminRole === "host" ? adminHostId : null),
+          host_ref: hostIdToUse,
           status: publishImmediately ? "published" as EventStatus : "draft" as EventStatus,
           banner_url: bannerUrl,
         })
@@ -371,8 +395,8 @@ export default function AdminCreateEvent() {
                 <div className="flex flex-col items-center">
                   <div
                     className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-colors ${currentStep >= step.id
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-card text-muted-foreground"
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-muted-foreground"
                       }`}
                   >
                     {currentStep > step.id ? (
@@ -418,7 +442,7 @@ export default function AdminCreateEvent() {
                       <SelectContent>
                         {hosts.map((host) => (
                           <SelectItem key={host.id} value={host.id}>
-                            {host.name || host.email || "Unknown Host"}
+                            {(host as any).profiles?.name || (host as any).profiles?.email || "Unknown Host"}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -490,8 +514,8 @@ export default function AdminCreateEvent() {
                     <Label
                       htmlFor="single"
                       className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.eventType === "single"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
+                        ? "border-primary bg-primary/5"
+                        : "border-border"
                         }`}
                     >
                       <RadioGroupItem value="single" id="single" className="sr-only" />
@@ -541,8 +565,8 @@ export default function AdminCreateEvent() {
                     <Label
                       htmlFor="physical"
                       className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.locationType === "physical"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
+                        ? "border-primary bg-primary/5"
+                        : "border-border"
                         }`}
                     >
                       <RadioGroupItem value="physical" id="physical" className="sr-only" />
@@ -552,8 +576,8 @@ export default function AdminCreateEvent() {
                     <Label
                       htmlFor="virtual"
                       className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.locationType === "virtual"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
+                        ? "border-primary bg-primary/5"
+                        : "border-border"
                         }`}
                     >
                       <RadioGroupItem value="virtual" id="virtual" className="sr-only" />
@@ -563,8 +587,8 @@ export default function AdminCreateEvent() {
                     <Label
                       htmlFor="hybrid"
                       className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${formData.locationType === "hybrid"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
+                        ? "border-primary bg-primary/5"
+                        : "border-border"
                         }`}
                     >
                       <RadioGroupItem value="hybrid" id="hybrid" className="sr-only" />
@@ -667,8 +691,8 @@ export default function AdminCreateEvent() {
                     <Label
                       htmlFor="free"
                       className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${formData.ticketType === "free"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
+                        ? "border-primary bg-primary/5"
+                        : "border-border"
                         }`}
                     >
                       <RadioGroupItem value="free" id="free" className="sr-only" />
@@ -679,8 +703,8 @@ export default function AdminCreateEvent() {
                     <Label
                       htmlFor="paid"
                       className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-6 transition-colors ${formData.ticketType === "paid"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
+                        ? "border-primary bg-primary/5"
+                        : "border-border"
                         }`}
                     >
                       <RadioGroupItem value="paid" id="paid" className="sr-only" />

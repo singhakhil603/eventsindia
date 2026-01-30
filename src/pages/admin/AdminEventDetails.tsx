@@ -76,17 +76,40 @@ export default function AdminEventDetails() {
 
       if (eventError) throw eventError;
 
-      // Fetch host profile
-      const { data: hostProfile } = await supabase
-        .from("profiles")
-        .select("name, email")
-        .eq("id", eventData.host_id)
-        .single();
+      // Fetch host info - prioritize host_ref (hosts table) over host_id (profiles)
+      let hostName = "Unknown";
+      let hostEmail = null;
+
+      if (eventData.host_ref) {
+        const { data: hostData } = await supabase
+          .from("hosts")
+          .select(`
+            profiles (name, email)
+          `)
+          .eq("id", eventData.host_ref)
+          .maybeSingle();
+
+        if (hostData?.profiles) {
+          hostName = (hostData.profiles as any).name || "Unknown";
+          hostEmail = (hostData.profiles as any).email || null;
+        }
+      } else if (eventData.host_id) {
+        const { data: hostProfile } = await supabase
+          .from("profiles")
+          .select("name, email")
+          .eq("id", eventData.host_id)
+          .maybeSingle();
+
+        if (hostProfile) {
+          hostName = hostProfile.name || "Unknown";
+          hostEmail = hostProfile.email || null;
+        }
+      }
 
       setEvent({
         ...eventData,
-        host_name: hostProfile?.name || "Unknown",
-        host_email: hostProfile?.email || null,
+        host_name: hostName,
+        host_email: hostEmail,
       });
 
       // Fetch tickets
