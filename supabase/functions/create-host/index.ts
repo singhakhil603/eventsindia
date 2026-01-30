@@ -19,10 +19,10 @@ serve(async (req) => {
         }
 
         const token = authHeader.replace("Bearer ", "");
-        const jwtSecret = Deno.env.get("JWT_SECRET");
+        const jwtSecret = Deno.env.get("JWT_SECRET") || Deno.env.get("SUPABASE_JWT_SECRET");
 
         if (!jwtSecret) {
-            throw new Error("SUPABASE_JWT_SECRET environment variable is not set. Please configure it using: supabase secrets set JWT_SECRET=your_jwt_secret");
+            throw new Error("JWT_SECRET environment variable is not set. Please configure it using: supabase secrets set JWT_SECRET=your_jwt_secret");
         }
 
         // Verify JWT
