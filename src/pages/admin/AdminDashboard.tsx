@@ -32,9 +32,12 @@ interface EventWithStats {
 
 interface HostProfile {
   id: string;
-  name: string | null;
-  email: string | null;
+  profile_id: string;
   status: string | null;
+  profiles: {
+    name: string | null;
+    email: string | null;
+  } | null;
 }
 
 export default function AdminDashboard() {
@@ -60,12 +63,14 @@ export default function AdminDashboard() {
   }, [isAdminAuthenticated, navigate, adminRole]);
 
   const fetchHosts = async () => {
-    // Fetch hosts from hosts table - this is now the canonical source
+    // Fetch hosts with joined profile data
     const { data: hostsData } = await supabase
       .from("hosts")
-      .select("id, name, email, status")
-      .eq("status", "active")
-      .order("name");
+      .select(`
+        id, profile_id, status,
+        profiles!inner (name, email)
+      `)
+      .eq("status", "active");
 
     setHosts(hostsData || []);
   };
@@ -295,7 +300,7 @@ export default function AdminDashboard() {
                         <SelectContent>
                           {hosts.map((host) => (
                             <SelectItem key={host.id} value={host.id}>
-                              {host.name || host.email || "Unknown Host"}
+                              {(host as any).profiles?.name || (host as any).profiles?.email || "Unknown Host"}
                             </SelectItem>
                           ))}
                         </SelectContent>

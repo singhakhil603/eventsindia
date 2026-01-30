@@ -12,7 +12,6 @@ export interface EventWithHost {
   location_type: "physical" | "virtual" | "hybrid";
   category: string | null;
   status: string;
-  host_id: string | null;
   host_ref: string | null;
   host: {
     id: string;
@@ -41,44 +40,34 @@ export function useEvents() {
         .from("events")
         .select(`
           id, title, description, banner_url, start_date, end_date, 
-          location, location_type, category, status, host_id, host_ref
+          location, location_type, category, status, host_ref
         `)
         .eq("status", "published")
         .order("start_date", { ascending: true });
 
       if (eventsError) throw eventsError;
 
-      // Collect host IDs from profiles (canonical) and hosts table (legacy)
-      const profileHostIds = [...new Set(events?.filter(e => e.host_id).map(e => e.host_id) || [])];
-      const legacyHostRefs = [...new Set(events?.filter(e => e.host_ref && !e.host_id).map(e => e.host_ref) || [])];
-
-      // Fetch from profiles (canonical source for hosts)
-      let profilesMap = new Map();
-      if (profileHostIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from("profiles")
-          .select("id, name, email, phone, bio, avatar_url")
-          .in("id", profileHostIds);
-
-        profilesMap = new Map((profiles || []).map(p => [p.id, {
-          id: p.id,
-          name: p.name || "",
-          email: p.email || "",
-          phone: p.phone,
-          bio: p.bio,
-          avatar_url: p.avatar_url,
-        }]));
-      }
-
-      // Fallback to hosts table for legacy host_refs
+      // Get host refs and fetch hosts with their profiles
+      const hostRefs = [...new Set(events?.filter(e => e.host_ref).map(e => e.host_ref) || [])];
+      
       let hostsMap = new Map();
-      if (legacyHostRefs.length > 0) {
+      if (hostRefs.length > 0) {
         const { data: hosts } = await supabase
           .from("hosts")
-          .select("id, name, email, phone, bio, avatar_url")
-          .in("id", legacyHostRefs);
-
-        hostsMap = new Map(hosts?.map(h => [h.id, h]) || []);
+          .select(`
+            id, profile_id, status,
+            profiles!inner (id, name, email, phone, bio, avatar_url)
+          `)
+          .in("id", hostRefs);
+        
+        hostsMap = new Map(hosts?.map((h: any) => [h.id, {
+          id: h.id,
+          name: h.profiles?.name || "",
+          email: h.profiles?.email || "",
+          phone: h.profiles?.phone || null,
+          bio: h.profiles?.bio || null,
+          avatar_url: h.profiles?.avatar_url || null,
+        }]) || []);
       }
 
       // Get tickets for all events
@@ -95,24 +84,15 @@ export function useEvents() {
         ticketsByEvent.set(t.event_id, existing);
       });
 
-      return (events || []).map(event => {
-        // Prioritize host_id (profiles) over host_ref (legacy hosts table)
-        const host = event.host_id
-          ? profilesMap.get(event.host_id) || null
-          : event.host_ref
-            ? hostsMap.get(event.host_ref) || null
-            : null;
-
-        return {
-          ...event,
-          location_type: event.location_type as "physical" | "virtual" | "hybrid",
-          host,
-          tickets: (ticketsByEvent.get(event.id) || []).map(t => ({
-            ...t,
-            ticket_type: t.ticket_type as "free" | "paid",
-          })),
-        };
-      });
+      return (events || []).map(event => ({
+        ...event,
+        location_type: event.location_type as "physical" | "virtual" | "hybrid",
+        host: event.host_ref ? hostsMap.get(event.host_ref) || null : null,
+        tickets: (ticketsByEvent.get(event.id) || []).map(t => ({
+          ...t,
+          ticket_type: t.ticket_type as "free" | "paid",
+        })),
+      }));
     },
   });
 }
@@ -125,7 +105,7 @@ export function useEvent(id: string) {
         .from("events")
         .select(`
           id, title, description, banner_url, start_date, end_date, 
-          location, location_type, category, status, host_id, host_ref
+          location, location_type, category, status, host_ref
         `)
         .eq("id", id)
         .maybeSingle();
@@ -133,34 +113,28 @@ export function useEvent(id: string) {
       if (eventError) throw eventError;
       if (!event) return null;
 
-      // Get host - prioritize host_id (profiles) over host_ref (legacy hosts)
+      // Get host with profile data
       let host = null;
-      if (event.host_id) {
-        // Canonical source: profiles table
-        const { data: profileData } = await supabase
-          .from("profiles")
-          .select("id, name, email, phone, bio, avatar_url")
-          .eq("id", event.host_id)
-          .maybeSingle();
-
-        if (profileData) {
-          host = {
-            id: profileData.id,
-            name: profileData.name || "",
-            email: profileData.email || "",
-            phone: profileData.phone,
-            bio: profileData.bio,
-            avatar_url: profileData.avatar_url,
-          };
-        }
-      } else if (event.host_ref) {
-        // Fallback: legacy hosts table
+      if (event.host_ref) {
         const { data: hostData } = await supabase
           .from("hosts")
-          .select("id, name, email, phone, bio, avatar_url")
+          .select(`
+            id, profile_id, status,
+            profiles!inner (id, name, email, phone, bio, avatar_url)
+          `)
           .eq("id", event.host_ref)
           .maybeSingle();
-        host = hostData;
+        
+        if (hostData) {
+          host = {
+            id: hostData.id,
+            name: (hostData as any).profiles?.name || "",
+            email: (hostData as any).profiles?.email || "",
+            phone: (hostData as any).profiles?.phone || null,
+            bio: (hostData as any).profiles?.bio || null,
+            avatar_url: (hostData as any).profiles?.avatar_url || null,
+          };
+        }
       }
 
       // Get tickets

@@ -8,7 +8,7 @@ export interface Host {
   phone: string | null;
   bio: string | null;
   avatar_url: string | null;
-  profile_id: string | null;
+  profile_id: string;
   status: string | null;
 }
 
@@ -16,23 +16,26 @@ export function useHosts() {
   return useQuery({
     queryKey: ["hosts"],
     queryFn: async (): Promise<Host[]> => {
-      // Query hosts table directly - this is now the canonical source
+      // Query hosts table and join with profiles for name/email/etc
       const { data, error } = await supabase
         .from("hosts")
-        .select("id, name, email, phone, bio, avatar_url, profile_id, status")
-        .eq("status", "active")
-        .order("name");
+        .select(`
+          id, profile_id, status,
+          profiles!inner (id, name, email, phone, bio, avatar_url)
+        `)
+        .eq("status", "active");
 
       if (error) throw error;
-      return (data || []).map(h => ({
+
+      return (data || []).map((h: any) => ({
         id: h.id,
-        name: h.name || "",
-        email: h.email || "",
-        phone: h.phone,
-        bio: h.bio,
-        avatar_url: h.avatar_url,
         profile_id: h.profile_id,
         status: h.status,
+        name: h.profiles?.name || "",
+        email: h.profiles?.email || "",
+        phone: h.profiles?.phone || null,
+        bio: h.profiles?.bio || null,
+        avatar_url: h.profiles?.avatar_url || null,
       }));
     },
   });
@@ -44,7 +47,10 @@ export function useHost(id: string) {
     queryFn: async (): Promise<Host | null> => {
       const { data: host, error } = await supabase
         .from("hosts")
-        .select("id, name, email, phone, bio, avatar_url, profile_id, status")
+        .select(`
+          id, profile_id, status,
+          profiles!inner (id, name, email, phone, bio, avatar_url)
+        `)
         .eq("id", id)
         .maybeSingle();
 
@@ -53,13 +59,13 @@ export function useHost(id: string) {
 
       return {
         id: host.id,
-        name: host.name || "",
-        email: host.email || "",
-        phone: host.phone,
-        bio: host.bio,
-        avatar_url: host.avatar_url,
         profile_id: host.profile_id,
         status: host.status,
+        name: (host as any).profiles?.name || "",
+        email: (host as any).profiles?.email || "",
+        phone: (host as any).profiles?.phone || null,
+        bio: (host as any).profiles?.bio || null,
+        avatar_url: (host as any).profiles?.avatar_url || null,
       };
     },
     enabled: !!id,
