@@ -154,30 +154,26 @@ export default function AdminDashboard() {
         });
       }
 
-      // Get registrations for each event
-      const { data: registrations } = await supabase
-        .from("registrations")
-        .select("event_id, checked_in, payment_status");
+      // Use RPC function to get aggregated stats (bypasses RLS)
+      const { data: statsData, error: statsError } = await supabase.rpc("get_event_stats");
 
-      // Get payments
-      const { data: payments } = await supabase
-        .from("payments")
-        .select("registration_id, amount, status");
+      if (statsError) {
+        console.error("Error fetching event stats:", statsError);
+      }
 
-      // Get registration IDs for payment mapping
-      const { data: regData } = await supabase
-        .from("registrations")
-        .select("id, event_id");
+      // Build a map of event stats
+      const statsMap = new Map<string, { total_registrations: number; checked_in_count: number; total_revenue: number }>();
+      statsData?.forEach((stat: any) => {
+        statsMap.set(stat.event_id, {
+          total_registrations: Number(stat.total_registrations) || 0,
+          checked_in_count: Number(stat.checked_in_count) || 0,
+          total_revenue: Number(stat.total_revenue) || 0,
+        });
+      });
 
       // Build stats per event
       const eventStats = eventsData?.map(event => {
-        const eventRegs = registrations?.filter(r => r.event_id === event.id && r.payment_status === "completed") || [];
-        const checkedIn = eventRegs.filter(r => r.checked_in).length;
-
-        // Calculate revenue - use payment status from payments table
-        const eventRegIds = regData?.filter(r => r.event_id === event.id).map(r => r.id) || [];
-        const eventPayments = payments?.filter(p => eventRegIds.includes(p.registration_id) && (p.status === "captured" || p.status === "created")) || [];
-        const revenue = eventPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const stats = statsMap.get(event.id) || { total_registrations: 0, checked_in_count: 0, total_revenue: 0 };
 
         // Resolve host name: prioritize host_ref match, then host_id match
         const hostName = (event.host_ref ? nameMap.get(event.host_ref) : null) ||
@@ -187,9 +183,9 @@ export default function AdminDashboard() {
         return {
           ...event,
           host_name: hostName,
-          total_registrations: eventRegs.length,
-          checked_in_count: checkedIn,
-          total_revenue: revenue,
+          total_registrations: stats.total_registrations,
+          checked_in_count: stats.checked_in_count,
+          total_revenue: stats.total_revenue,
         };
       }) || [];
 

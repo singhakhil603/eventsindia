@@ -444,6 +444,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_event_stats: {
+        Args: never
+        Returns: {
+          checked_in_count: number
+          event_id: string
+          total_registrations: number
+          total_revenue: number
+        }[]
+      }
       get_own_profile_id: { Args: never; Returns: string }
       hash_password: { Args: { plain_password: string }; Returns: string }
       increment_ticket_sold_count: {
