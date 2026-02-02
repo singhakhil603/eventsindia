@@ -194,20 +194,32 @@ export default function AdminCreateEvent() {
 
     setIsUploadingBanner(true);
     try {
-      const fileExt = bannerFile.name.split(".").pop();
-      const fileName = `admin/${Date.now()}.${fileExt}`;
+      // Get admin JWT from sessionStorage
+      const adminToken = sessionStorage.getItem("adminToken");
+      if (!adminToken) {
+        throw new Error("Not authenticated");
+      }
 
-      const { error: uploadError } = await supabase.storage
-        .from("event-banners")
-        .upload(fileName, bannerFile);
+      const formData = new FormData();
+      formData.append("file", bannerFile);
 
-      if (uploadError) throw uploadError;
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/upload-banner`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: formData,
+        }
+      );
 
-      const { data: { publicUrl } } = supabase.storage
-        .from("event-banners")
-        .getPublicUrl(fileName);
+      const result = await response.json();
+      if (!result.success) {
+        throw new Error(result.error);
+      }
 
-      return publicUrl;
+      return result.url;
     } catch (error: any) {
       console.error("Error uploading banner:", error);
       toast({
@@ -304,45 +316,56 @@ export default function AdminCreateEvent() {
         ? new Date(`${formData.endDate}T${formData.endTime}`).toISOString()
         : null;
 
-      const { data: event, error: eventError } = await supabase
-        .from("events")
-        .insert({
-          title: formData.title.trim(),
-          description: formData.description.trim(),
-          category: formData.category,
-          event_type: formData.eventType,
-          location_type: formData.locationType,
-          location: formData.location.trim() || null,
-          meeting_link: formData.meetingLink.trim() || null,
-          start_date: startDateTime,
-          end_date: endDateTime,
-          host_id: (hosts.find(h => h.id === hostIdToUse) as any)?.profile_id || (adminRole === "host" ? adminHostId : null),
-          host_ref: hostIdToUse,
-          status: publishImmediately ? "published" as EventStatus : "draft" as EventStatus,
-          banner_url: bannerUrl,
-        })
-        .select()
-        .single();
-
-      if (eventError) throw eventError;
+      // Get admin JWT from sessionStorage
+      const adminToken = sessionStorage.getItem("adminToken");
+      if (!adminToken) {
+        throw new Error("Not authenticated");
+      }
 
       const ticketPrice = formData.ticketType === "paid" ? parseFloat(formData.ticketPrice) : 0;
       const ticketQuantity = formData.ticketQuantity ? parseInt(formData.ticketQuantity) : null;
 
-      const { error: ticketError } = await supabase
-        .from("tickets")
-        .insert({
-          event_id: event.id,
-          name: formData.ticketType === "free" ? "Free Admission" : "General Admission",
-          ticket_type: formData.ticketType,
-          price: ticketPrice,
-          quantity: ticketQuantity,
-          description: formData.ticketType === "free"
-            ? "Free entry to the event"
-            : `Paid ticket - ₹${ticketPrice}`,
-        });
+      // Use edge function to create event (bypasses RLS with service role)
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-event`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            event: {
+              title: formData.title.trim(),
+              description: formData.description.trim(),
+              category: formData.category,
+              event_type: formData.eventType,
+              location_type: formData.locationType,
+              location: formData.location.trim() || null,
+              meeting_link: formData.meetingLink.trim() || null,
+              start_date: startDateTime,
+              end_date: endDateTime,
+              host_ref: hostIdToUse,
+              status: publishImmediately ? "published" : "draft",
+              banner_url: bannerUrl,
+            },
+            ticket: {
+              name: formData.ticketType === "free" ? "Free Admission" : "General Admission",
+              ticket_type: formData.ticketType,
+              price: ticketPrice,
+              quantity: ticketQuantity,
+              description: formData.ticketType === "free"
+                ? "Free entry to the event"
+                : `Paid ticket - ₹${ticketPrice}`,
+            },
+          }),
+        }
+      );
 
-      if (ticketError) throw ticketError;
+      const result = await response.json();
+      if (!result.success) {
+        throw new Error(result.error);
+      }
 
       toast({
         title: "Event Created!",
