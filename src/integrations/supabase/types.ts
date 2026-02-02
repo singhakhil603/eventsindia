@@ -444,6 +444,22 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_event_registrations: {
+        Args: { event_uuid: string }
+        Returns: {
+          checked_in: boolean
+          checked_in_at: string
+          created_at: string
+          guest_email: string
+          guest_name: string
+          guest_phone: string
+          id: string
+          payment_status: string
+          qr_code: string
+          ticket_id: string
+          user_id: string
+        }[]
+      }
       get_event_stats: {
         Args: never
         Returns: {
@@ -454,6 +470,14 @@ export type Database = {
         }[]
       }
       get_own_profile_id: { Args: never; Returns: string }
+      get_registration_payments: {
+        Args: { registration_ids: string[] }
+        Returns: {
+          amount: number
+          registration_id: string
+          status: string
+        }[]
+      }
       hash_password: { Args: { plain_password: string }; Returns: string }
       increment_ticket_sold_count: {
         Args: { registration_uuid: string; ticket_uuid: string }
