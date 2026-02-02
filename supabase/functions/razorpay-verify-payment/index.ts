@@ -233,25 +233,61 @@ serve(async (req) => {
       }
     }
 
-    // Send confirmation email for guest registrations
-    if (registration?.guest_email && !registration?.user_id) {
+    // Send confirmation email for all successful registrations
+    const recipientEmail = registration?.guest_email || null;
+    const recipientName = registration?.guest_name || null;
+    
+    // For authenticated users, get their profile email
+    let userEmail = recipientEmail;
+    let userName = recipientName;
+    
+    if (registration?.user_id && !userEmail) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('email, name')
+        .eq('id', registration.user_id)
+        .maybeSingle();
+      
+      if (profile) {
+        userEmail = profile.email;
+        userName = profile.name;
+      }
+    }
+    
+    if (userEmail) {
       try {
-        // Get event title for email
+        // Get full event details for email
         const { data: eventData } = await supabase
           .from('events')
-          .select('title')
+          .select('id, title, start_date, location')
           .eq('id', registration.event_id)
           .single();
 
-        await supabase.functions.invoke('send-registration-email', {
-          body: {
-            registrationId: registration.id,
-            eventTitle: eventData?.title || 'Event',
-            guestName: registration.guest_name,
-            guestEmail: registration.guest_email,
-            qrCode: registration.qr_code,
-          },
-        });
+        if (eventData) {
+          const eventDate = new Date(eventData.start_date);
+          
+          await supabase.functions.invoke('send-registration-email', {
+            body: {
+              registrationId: registration.id,
+              eventId: eventData.id,
+              eventTitle: eventData.title || 'Event',
+              eventDate: eventDate.toLocaleDateString('en-IN', { 
+                weekday: 'long', 
+                year: 'numeric', 
+                month: 'long', 
+                day: 'numeric' 
+              }),
+              eventTime: eventDate.toLocaleTimeString('en-IN', { 
+                hour: '2-digit', 
+                minute: '2-digit' 
+              }),
+              eventLocation: eventData.location || 'TBA',
+              qrCode: registration.qr_code,
+              userEmail: userEmail,
+              userName: userName || 'Guest',
+            },
+          });
+        }
       } catch (emailError) {
         console.error('[VERIFY_PAYMENT] Failed to send confirmation email', emailError);
         // Don't fail the verification if email fails
