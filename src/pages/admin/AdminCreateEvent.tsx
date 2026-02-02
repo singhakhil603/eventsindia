@@ -73,7 +73,7 @@ interface HostOption {
 export default function AdminCreateEvent() {
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [publishImmediately, setPublishImmediately] = useState(false);
+  // Events are always published by default
   const [errors, setErrors] = useState<FormErrors>({});
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string>("");
@@ -373,7 +373,7 @@ export default function AdminCreateEvent() {
               start_date: startDateTime,
               end_date: endDateTime,
               host_ref: hostIdToUse,
-              status: publishImmediately ? "published" : "draft",
+              status: "published",
               banner_url: bannerUrl,
             },
             ticket: {
@@ -396,9 +396,7 @@ export default function AdminCreateEvent() {
 
       toast({
         title: "Event Created!",
-        description: publishImmediately
-          ? "Your event has been published successfully."
-          : "Your event has been saved as a draft.",
+        description: "Your event has been published successfully.",
       });
 
       navigate("/admin/dashboard");
@@ -837,16 +835,6 @@ export default function AdminCreateEvent() {
                   />
                 </div>
 
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="publish"
-                    checked={publishImmediately}
-                    onCheckedChange={(checked) => setPublishImmediately(checked === true)}
-                  />
-                  <Label htmlFor="publish" className="cursor-pointer">
-                    Publish event immediately
-                  </Label>
-                </div>
               </div>
             )}
 

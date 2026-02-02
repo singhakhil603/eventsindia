@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Users, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Users, Loader2, X, Eye } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -19,12 +20,20 @@ interface Host {
 interface HostManagementProps {
   hosts: Host[];
   onHostsChange: () => void;
+  selectedHostId?: string | null;
+  onSelectHost?: (hostId: string | null) => void;
 }
 
-export default function HostManagement({ hosts, onHostsChange }: HostManagementProps) {
+export default function HostManagement({ 
+  hosts, 
+  onHostsChange, 
+  selectedHostId, 
+  onSelectHost 
+}: HostManagementProps) {
   const [togglingHost, setTogglingHost] = useState<string | null>(null);
 
-  const handleToggleStatus = async (hostId: string, currentStatus: string | null) => {
+  const handleToggleStatus = async (hostId: string, currentStatus: string | null, e: React.MouseEvent) => {
+    e.stopPropagation();
     setTogglingHost(hostId);
     const newStatus = currentStatus === "active" ? "inactive" : "active";
 
@@ -46,11 +55,17 @@ export default function HostManagement({ hosts, onHostsChange }: HostManagementP
     }
   };
 
+  const handleHostClick = (hostId: string) => {
+    if (onSelectHost) {
+      onSelectHost(selectedHostId === hostId ? null : hostId);
+    }
+  };
+
   const activeHosts = hosts.filter(h => h.status === "active");
-  const inactiveHosts = hosts.filter(h => h.status !== "active");
+  const selectedHost = selectedHostId ? hosts.find(h => h.id === selectedHostId) : null;
 
   return (
-    <Card>
+    <Card className="mb-8">
       <CardHeader>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
@@ -61,20 +76,34 @@ export default function HostManagement({ hosts, onHostsChange }: HostManagementP
               <CardTitle>Host Management</CardTitle>
               <CardDescription>
                 {hosts.length} total hosts • {activeHosts.length} active
+                {selectedHost && (
+                  <span className="ml-2 text-primary">
+                    • Viewing {selectedHost.profiles?.name || "host"}'s events
+                  </span>
+                )}
               </CardDescription>
             </div>
           </div>
+          {selectedHostId && onSelectHost && (
+            <Button variant="outline" size="sm" onClick={() => onSelectHost(null)}>
+              <X className="h-4 w-4 mr-1" />
+              Clear Filter
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent>
         {hosts.length === 0 ? (
           <p className="text-muted-foreground text-sm">No hosts registered yet</p>
         ) : (
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {hosts.map((host) => (
               <div
                 key={host.id}
-                className="flex items-center justify-between p-3 rounded-lg border bg-card"
+                className={`flex items-center justify-between p-3 rounded-lg border bg-card cursor-pointer transition-all hover:shadow-md ${
+                  selectedHostId === host.id ? "ring-2 ring-primary border-primary" : ""
+                }`}
+                onClick={() => handleHostClick(host.id)}
               >
                 <div className="flex items-center gap-3">
                   <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
@@ -92,6 +121,9 @@ export default function HostManagement({ hosts, onHostsChange }: HostManagementP
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
+                  {selectedHostId === host.id && (
+                    <Eye className="h-4 w-4 text-primary" />
+                  )}
                   <Badge variant={host.status === "active" ? "default" : "secondary"}>
                     {host.status || "inactive"}
                   </Badge>
@@ -100,7 +132,8 @@ export default function HostManagement({ hosts, onHostsChange }: HostManagementP
                   ) : (
                     <Switch
                       checked={host.status === "active"}
-                      onCheckedChange={() => handleToggleStatus(host.id, host.status)}
+                      onCheckedChange={() => {}}
+                      onClick={(e) => handleToggleStatus(host.id, host.status, e)}
                     />
                   )}
                 </div>
