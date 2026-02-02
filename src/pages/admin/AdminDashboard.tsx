@@ -59,6 +59,7 @@ export default function AdminDashboard() {
   const [hosts, setHosts] = useState<HostProfile[]>([]);
   const [allHosts, setAllHosts] = useState<AllHostsData[]>([]);
   const [selectedHostId, setSelectedHostId] = useState<string>("");
+  const [filterHostId, setFilterHostId] = useState<string | null>(null);
   const [newHostPassword, setNewHostPassword] = useState("");
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
@@ -241,20 +242,26 @@ export default function AdminDashboard() {
   };
 
   const now = new Date();
-  const upcomingEvents = events.filter(e => new Date(e.start_date) > now);
-  const currentEvents = events.filter(e => {
+  
+  // Filter events by selected host
+  const filteredEvents = filterHostId 
+    ? events.filter(e => e.host_id === filterHostId || (e as any).host_ref === filterHostId)
+    : events;
+  
+  const upcomingEvents = filteredEvents.filter(e => new Date(e.start_date) > now);
+  const currentEvents = filteredEvents.filter(e => {
     const start = new Date(e.start_date);
     const end = e.end_date ? new Date(e.end_date) : start;
     return start <= now && end >= now;
   });
-  const pastEvents = events.filter(e => {
+  const pastEvents = filteredEvents.filter(e => {
     const end = e.end_date ? new Date(e.end_date) : new Date(e.start_date);
     return end < now;
   });
 
-  const totalRevenue = events.reduce((sum, e) => sum + e.total_revenue, 0);
-  const totalRegistrations = events.reduce((sum, e) => sum + e.total_registrations, 0);
-  const totalCheckedIn = events.reduce((sum, e) => sum + e.checked_in_count, 0);
+  const totalRevenue = filteredEvents.reduce((sum, e) => sum + e.total_revenue, 0);
+  const totalRegistrations = filteredEvents.reduce((sum, e) => sum + e.total_registrations, 0);
+  const totalCheckedIn = filteredEvents.reduce((sum, e) => sum + e.checked_in_count, 0);
 
   if (!isAdminAuthenticated) return null;
 
@@ -412,8 +419,8 @@ export default function AdminDashboard() {
                       <Calendar className="h-6 w-6 text-primary" />
                     </div>
                     <div>
-                      <p className="text-2xl font-bold">{events.length}</p>
-                      <p className="text-sm text-muted-foreground">Total Events</p>
+                      <p className="text-2xl font-bold">{filteredEvents.length}</p>
+                      <p className="text-sm text-muted-foreground">{filterHostId ? "Host Events" : "Total Events"}</p>
                     </div>
                   </div>
                 </CardContent>
@@ -466,7 +473,9 @@ export default function AdminDashboard() {
                 onHostsChange={() => {
                   fetchHosts();
                   fetchAllHosts();
-                }} 
+                }}
+                selectedHostId={filterHostId}
+                onSelectHost={setFilterHostId}
               />
             )}
 
