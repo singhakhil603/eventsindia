@@ -15,6 +15,7 @@ import AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminEventDetails from "./pages/admin/AdminEventDetails";
 import AdminCreateEvent from "./pages/admin/AdminCreateEvent";
 import AdminCreateHost from "./pages/admin/AdminCreateHost";
+import TicketConfirmation from "./pages/TicketConfirmation";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -33,6 +34,7 @@ const App = () => (
             <Route path="/events/:id/register" element={<EventRegistration />} />
             <Route path="/hosts/:id" element={<HostProfile />} />
             <Route path="/scanner" element={<Scanner />} />
+            <Route path="/ticket/:registrationId" element={<TicketConfirmation />} />
             {/* Admin Routes */}
             <Route path="/admin" element={<AdminLogin />} />
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
