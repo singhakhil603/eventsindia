@@ -479,9 +479,6 @@ export default function AdminEventDetails() {
                                 </>
                               )}
                             </Button>
-                            <Button variant="ghost" size="sm" asChild>
-                              <Link to={`/admin/users/${reg.user_id}`}>View</Link>
-                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>

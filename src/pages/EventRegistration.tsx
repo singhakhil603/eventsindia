@@ -173,17 +173,12 @@ const EventRegistration = () => {
         }
 
         const ticketPrice = Number(selectedTicketData.price);
-        const { calculatePlatformFee } = await import("@/lib/platformFees");
-        const platformFee = calculatePlatformFee(ticketPrice);
-        const totalAmount = ticketPrice + platformFee;
 
         const { data, error } = await supabase.functions.invoke('razorpay-create-order', {
           body: {
             eventId: event.id,
             ticketId,
-            ticketPrice,
-            platformFee,
-            amount: totalAmount,
+            amount: ticketPrice,
             currency: 'INR',
             name: name.trim(),
             email: email.trim().toLowerCase(),
