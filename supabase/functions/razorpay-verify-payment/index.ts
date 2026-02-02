@@ -275,11 +275,13 @@ serve(async (req) => {
                 weekday: 'long', 
                 year: 'numeric', 
                 month: 'long', 
-                day: 'numeric' 
+                day: 'numeric',
+                timeZone: 'Asia/Kolkata'
               }),
               eventTime: eventDate.toLocaleTimeString('en-IN', { 
                 hour: '2-digit', 
-                minute: '2-digit' 
+                minute: '2-digit',
+                timeZone: 'Asia/Kolkata'
               }),
               eventLocation: eventData.location || 'TBA',
               qrCode: registration.qr_code,
