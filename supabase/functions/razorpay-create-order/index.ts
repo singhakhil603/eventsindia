@@ -12,7 +12,7 @@ const VALID_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'AUD', 'CAD'
 // Maximum allowed amount (10 lakh INR)
 const MAX_AMOUNT = 1000000;
 
-// Guest ticket limit per email per event (will be customizable by host later)
+// Guest ticket limit per email per event
 const MAX_GUEST_TICKETS_PER_EMAIL = 5;
 
 // Rate limiting configuration
@@ -20,16 +20,11 @@ const RATE_LIMIT_WINDOW_MS = 3600000; // 1 hour
 const MAX_ORDERS_PER_USER = 10;
 const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
 
-/**
- * Check rate limit for a user/email
- * Returns true if rate limited, false otherwise
- */
 function isRateLimited(identifier: string): boolean {
   const now = Date.now();
   const limit = rateLimitMap.get(identifier);
 
   if (!limit || now - limit.windowStart > RATE_LIMIT_WINDOW_MS) {
-    // New window
     rateLimitMap.set(identifier, { count: 1, windowStart: now });
     return false;
   }
@@ -42,48 +37,22 @@ function isRateLimited(identifier: string): boolean {
   return false;
 }
 
-/**
- * Platform fee tiers based on ticket price
- * ₹0 - ₹150      → ₹5
- * ₹151 - ₹350    → ₹12
- * ₹351 - ₹750    → ₹20
- * ₹751+          → ₹25
- */
-function calculatePlatformFee(ticketPrice: number): number {
-  if (ticketPrice <= 0) return 0;
-  if (ticketPrice <= 150) return 5;
-  if (ticketPrice <= 350) return 12;
-  if (ticketPrice <= 750) return 20;
-  return 25;
-}
-
-/**
- * Generate cryptographically secure QR code
- */
 function generateSecureQRCode(): string {
-  // Use crypto.randomUUID() for cryptographically secure random generation
   const uuid = crypto.randomUUID();
   return `REG-${uuid}`;
 }
 
-/**
- * Validate email format
- */
 function isValidEmail(email: string): boolean {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(email);
 }
 
-/**
- * Validate phone format (10 digits)
- */
 function isValidPhone(phone: string): boolean {
   const cleaned = phone.replace(/\D/g, '');
   return cleaned.length === 10;
 }
 
 serve(async (req) => {
-  // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -91,17 +60,15 @@ serve(async (req) => {
   try {
     const body = await req.json();
     const {
-      ticketId, eventId, ticketPrice, platformFee, amount, currency = 'INR',
-      // Guest checkout fields
+      ticketId, eventId, amount, currency = 'INR',
       name, email, phone
     } = body;
 
     console.log('[CREATE_ORDER] Request received');
 
     // === INPUT VALIDATION ===
-
-    // Validate ticketId is a valid UUID
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    
     if (!ticketId || typeof ticketId !== 'string' || !uuidRegex.test(ticketId)) {
       return new Response(
         JSON.stringify({ error: 'Invalid request' }),
@@ -109,7 +76,6 @@ serve(async (req) => {
       );
     }
 
-    // Validate eventId is a valid UUID
     if (!eventId || typeof eventId !== 'string' || !uuidRegex.test(eventId)) {
       return new Response(
         JSON.stringify({ error: 'Invalid request' }),
@@ -117,23 +83,6 @@ serve(async (req) => {
       );
     }
 
-    // Validate ticketPrice is a positive number
-    if (typeof ticketPrice !== 'number' || isNaN(ticketPrice) || ticketPrice <= 0) {
-      return new Response(
-        JSON.stringify({ error: 'Invalid request' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Validate platformFee is a positive number
-    if (typeof platformFee !== 'number' || isNaN(platformFee) || platformFee < 0) {
-      return new Response(
-        JSON.stringify({ error: 'Invalid request' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Validate amount is a positive number within range
     if (typeof amount !== 'number' || isNaN(amount) || amount <= 0 || amount > MAX_AMOUNT) {
       return new Response(
         JSON.stringify({ error: 'Invalid request' }),
@@ -141,7 +90,6 @@ serve(async (req) => {
       );
     }
 
-    // Validate currency
     if (!VALID_CURRENCIES.includes(currency)) {
       return new Response(
         JSON.stringify({ error: 'Invalid request' }),
@@ -149,7 +97,6 @@ serve(async (req) => {
       );
     }
 
-    // Get Razorpay credentials
     const keyId = Deno.env.get('RAZORPAY_TEST_KEY');
     const keySecret = Deno.env.get('RAZORPAY_TEST_SECRET');
 
@@ -171,7 +118,6 @@ serve(async (req) => {
     let guestInfo: { name: string; email: string; phone: string } | null = null;
 
     if (authHeader) {
-      // Try to authenticate user
       const token = authHeader.replace('Bearer ', '');
       const { data: { user } } = await supabase.auth.getUser(token);
 
@@ -185,9 +131,7 @@ serve(async (req) => {
       }
     }
 
-    // If not authenticated, require guest details
     if (!profile) {
-      // Validate guest details
       if (!name || typeof name !== 'string' || name.trim().length === 0) {
         return new Response(
           JSON.stringify({ error: 'Name is required for guest checkout' }),
@@ -214,10 +158,8 @@ serve(async (req) => {
       };
     }
 
-    // Rate limiting identifier
     const rateLimitId = profile?.id || guestInfo?.email || 'unknown';
 
-    // === RATE LIMITING ===
     if (isRateLimited(rateLimitId)) {
       console.warn('[CREATE_ORDER] Rate limit exceeded');
       return new Response(
@@ -227,8 +169,6 @@ serve(async (req) => {
     }
 
     // === BUSINESS LOGIC VALIDATION ===
-
-    // Verify ticket exists, belongs to event, and price matches
     const { data: ticket, error: ticketError } = await supabase
       .from('tickets')
       .select('id, price, event_id, quantity, sold_count')
@@ -243,7 +183,6 @@ serve(async (req) => {
       );
     }
 
-    // Validate ticket belongs to the specified event
     if (ticket.event_id !== eventId) {
       console.error('[CREATE_ORDER] Ticket/event mismatch');
       return new Response(
@@ -252,8 +191,8 @@ serve(async (req) => {
       );
     }
 
-    // Validate ticketPrice matches ticket price from database
-    if (Number(ticket.price) !== ticketPrice) {
+    // Validate amount matches ticket price from database
+    if (Number(ticket.price) !== amount) {
       console.error('[CREATE_ORDER] Price validation failed');
       return new Response(
         JSON.stringify({ error: 'Invalid request' }),
@@ -261,27 +200,6 @@ serve(async (req) => {
       );
     }
 
-    // Validate platform fee matches expected calculation
-    const expectedPlatformFee = calculatePlatformFee(ticketPrice);
-    if (platformFee !== expectedPlatformFee) {
-      console.error('[CREATE_ORDER] Platform fee validation failed');
-      return new Response(
-        JSON.stringify({ error: 'Invalid request' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Validate total amount (ticket price + platform fee)
-    const expectedTotal = ticketPrice + platformFee;
-    if (amount !== expectedTotal) {
-      console.error('[CREATE_ORDER] Amount validation failed');
-      return new Response(
-        JSON.stringify({ error: 'Invalid request' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Check ticket availability
     if (ticket.quantity !== null && ticket.sold_count >= ticket.quantity) {
       return new Response(
         JSON.stringify({ error: 'Ticket unavailable' }),
@@ -289,7 +207,6 @@ serve(async (req) => {
       );
     }
 
-    // Verify event exists and is published
     const { data: event, error: eventError } = await supabase
       .from('events')
       .select('id, status')
@@ -311,9 +228,7 @@ serve(async (req) => {
       );
     }
 
-    // Check for existing registration (different logic for authenticated vs guest)
     if (profile) {
-      // Authenticated user: check by user_id
       const { data: existingReg } = await supabase
         .from('registrations')
         .select('id, payment_status')
@@ -329,7 +244,6 @@ serve(async (req) => {
         );
       }
     } else if (guestInfo) {
-      // Guest: check ticket limit by email (5 per event)
       const { count, error: countError } = await supabase
         .from('registrations')
         .select('id', { count: 'exact', head: true })
@@ -345,7 +259,7 @@ serve(async (req) => {
       }
     }
 
-    // Create Razorpay order
+    // Create Razorpay order with ticket price only
     const orderData = {
       amount: Math.round(amount * 100), // Convert to paise
       currency,
@@ -380,10 +294,8 @@ serve(async (req) => {
     const order = await razorpayResponse.json();
     console.log('[CREATE_ORDER] Razorpay order created');
 
-    // Generate cryptographically secure QR code
     const qrCode = generateSecureQRCode();
 
-    // Create registration with pending payment
     const registrationData: Record<string, unknown> = {
       event_id: eventId,
       ticket_id: ticketId,
@@ -413,7 +325,6 @@ serve(async (req) => {
       );
     }
 
-    // Create payment record
     const { error: paymentError } = await supabase
       .from('payments')
       .insert({
@@ -425,10 +336,8 @@ serve(async (req) => {
 
     if (paymentError) {
       console.error('[CREATE_ORDER] Payment record creation failed');
-      // Don't fail the request, the webhook will handle this
     }
 
-    // Prefill data for Razorpay checkout
     const prefillName = profile?.name || guestInfo?.name || '';
     const prefillEmail = profile?.email || guestInfo?.email || '';
     const prefillPhone = guestInfo?.phone || '';
