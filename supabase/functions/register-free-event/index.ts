@@ -162,7 +162,7 @@ serve(async (req) => {
     // Verify event exists and is published
     const { data: event, error: eventError } = await supabase
       .from('events')
-      .select('id, status, title')
+      .select('id, status, title, start_date, location')
       .eq('id', eventId)
       .single();
 
@@ -302,16 +302,33 @@ serve(async (req) => {
 
     console.log('[FREE_REGISTRATION] Registration created successfully');
 
-    // Trigger confirmation email for guests
-    if (guestInfo) {
+    // Send confirmation email for all registrations
+    const userEmail = guestInfo?.email || profile?.email;
+    const userName = guestInfo?.name || profile?.name;
+    
+    if (userEmail && event) {
       try {
+        const eventDate = new Date(event.start_date);
+        
         await supabase.functions.invoke('send-registration-email', {
           body: {
             registrationId: registration.id,
-            eventTitle: event.title,
-            guestName: guestInfo.name,
-            guestEmail: guestInfo.email,
+            eventId: event.id,
+            eventTitle: event.title || 'Event',
+            eventDate: eventDate.toLocaleDateString('en-IN', { 
+              weekday: 'long', 
+              year: 'numeric', 
+              month: 'long', 
+              day: 'numeric' 
+            }),
+            eventTime: eventDate.toLocaleTimeString('en-IN', { 
+              hour: '2-digit', 
+              minute: '2-digit' 
+            }),
+            eventLocation: event.location || 'TBA',
             qrCode: registration.qr_code,
+            userEmail: userEmail,
+            userName: userName || 'Guest',
           },
         });
       } catch (emailError) {
