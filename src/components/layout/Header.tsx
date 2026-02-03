@@ -13,8 +13,8 @@ const Header = () => {
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
             <Calendar className="h-5 w-5 text-primary-foreground" />
           </div>
-          <span className="text-xl font-bold text-foreground">EventHub</span>
-          <span className="hidden text-xl font-bold text-primary sm:inline">India</span>
+          <span className="text-xl font-bold text-foreground">Get</span>
+          <span className="text-xl font-bold text-primary">Togedr</span>
         </Link>
 
         {/* Desktop Navigation */}
