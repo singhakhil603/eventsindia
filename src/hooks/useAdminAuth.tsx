@@ -89,36 +89,39 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
 
   const hostLogin = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+      // Use admin-verify edge function to get custom JWT with app_role claim
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/admin-verify`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          },
+          body: JSON.stringify({ email, password, login_type: "email" }),
+        }
+      );
 
-      if (error) throw error;
-      if (!data.user) throw new Error("No user returned");
+      const data = await response.json();
 
-      // Check profile role
-      const { data: profileData } = await supabase
-        .from("profiles")
-        .select("role, id")
-        .eq("user_id", data.user.id)
-        .single();
-
-      const profile = profileData as unknown as { role: string; id: string } | null;
-
-      if (profile?.role !== "host") {
-        await supabase.auth.signOut();
-        return { success: false, error: "Unauthorized: Not a host account" };
+      if (!data.success) {
+        return { success: false, error: data.error || "Login failed" };
       }
 
       setIsAdminAuthenticated(true);
       setAdminRole("host");
-      setHostId(profile.id);
+      setHostId(data.hostId);
 
       sessionStorage.setItem(ADMIN_SESSION_KEY, "authenticated");
       sessionStorage.setItem(ADMIN_ROLE_KEY, "host");
-      sessionStorage.setItem(ADMIN_HOST_ID_KEY, profile.id);
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, data.session?.access_token || "");
+      sessionStorage.setItem(ADMIN_HOST_ID_KEY, data.hostId);
+      sessionStorage.setItem(ADMIN_TOKEN_KEY, data.access_token);
+
+      // Set Supabase session with custom JWT
+      await supabase.auth.setSession({
+        access_token: data.access_token,
+        refresh_token: data.access_token,
+      });
 
       return { success: true };
     } catch (error: any) {
