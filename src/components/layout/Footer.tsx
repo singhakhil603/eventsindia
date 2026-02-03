@@ -12,8 +12,8 @@ const Footer = () => {
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
                 <Calendar className="h-5 w-5 text-primary-foreground" />
               </div>
-              <span className="text-xl font-bold text-foreground">EventHub</span>
-              <span className="text-xl font-bold text-primary">India</span>
+              <span className="text-xl font-bold text-foreground">Get</span>
+              <span className="text-xl font-bold text-primary">Togedr</span>
             </Link>
             <p className="text-sm text-muted-foreground">
               India's leading event management platform. Discover, create, and manage unforgettable experiences.
@@ -91,14 +91,14 @@ const Footer = () => {
             </nav>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Mail className="h-4 w-4" />
-              support@eventhubindia.com
+              support@gettogedr.com
             </div>
           </div>
         </div>
 
         <div className="mt-12 border-t border-border pt-8 text-center">
           <p className="text-sm text-muted-foreground">
-            © {new Date().getFullYear()} EventHub India. All rights reserved.
+            © {new Date().getFullYear()} GetTogedr. All rights reserved.
           </p>
         </div>
       </div>
