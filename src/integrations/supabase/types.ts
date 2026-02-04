@@ -488,6 +488,14 @@ export type Database = {
         Returns: boolean
       }
       is_own_profile: { Args: { profile_id: string }; Returns: boolean }
+      update_registration_checkin: {
+        Args: {
+          checkin_time?: string
+          is_checked_in: boolean
+          registration_uuid: string
+        }
+        Returns: boolean
+      }
       verify_host_password: {
         Args: { input_password: string }
         Returns: {

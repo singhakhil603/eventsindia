@@ -197,26 +197,32 @@ export default function AdminEventDetails() {
   const handleManualCheckIn = async (registrationId: string, currentStatus: boolean) => {
     setCheckingIn(registrationId);
     try {
-      const { error } = await supabase
-        .from("registrations")
-        .update({
-          checked_in: !currentStatus,
-          checked_in_at: !currentStatus ? new Date().toISOString() : null,
-        })
-        .eq("id", registrationId);
+      const newCheckedIn = !currentStatus;
+      const checkinTime = newCheckedIn ? new Date().toISOString() : null;
+
+      // Use RPC function to bypass RLS
+      const { data, error } = await supabase.rpc("update_registration_checkin", {
+        registration_uuid: registrationId,
+        is_checked_in: newCheckedIn,
+        checkin_time: checkinTime,
+      });
 
       if (error) throw error;
+
+      if (!data) {
+        throw new Error("Registration not found");
+      }
 
       // Update local state
       setRegistrations(prev =>
         prev.map(r =>
           r.id === registrationId
-            ? { ...r, checked_in: !currentStatus, checked_in_at: !currentStatus ? new Date().toISOString() : null }
+            ? { ...r, checked_in: newCheckedIn, checked_in_at: checkinTime }
             : r
         )
       );
 
-      toast.success(!currentStatus ? "Checked in successfully" : "Check-in reverted");
+      toast.success(newCheckedIn ? "Checked in successfully" : "Check-in reverted");
     } catch (error) {
       console.error("Error updating check-in:", error);
       toast.error("Failed to update check-in status");
