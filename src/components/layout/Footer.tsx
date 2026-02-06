@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Calendar, Facebook, Twitter, Instagram, Linkedin, Mail } from "lucide-react";
+import { Facebook, Twitter, Instagram, Linkedin, Mail } from "lucide-react";
 
 const Footer = () => {
   return (
@@ -9,10 +9,7 @@ const Footer = () => {
           {/* Brand */}
           <div className="space-y-4">
             <Link to="/" className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
-                <Calendar className="h-5 w-5 text-primary-foreground" />
-              </div>
-              <span className="text-xl font-bold text-foreground">Get</span>
+              <img src="/togedr-logo.png" alt="Togedr" className="h-9 w-9 rounded-lg object-cover" />
               <span className="text-xl font-bold text-primary">Togedr</span>
             </Link>
             <p className="text-sm text-muted-foreground">
@@ -98,7 +95,7 @@ const Footer = () => {
 
         <div className="mt-12 border-t border-border pt-8 text-center">
           <p className="text-sm text-muted-foreground">
-            © {new Date().getFullYear()} GetTogedr. All rights reserved.
+            © {new Date().getFullYear()} Togedr. All rights reserved.
           </p>
         </div>
       </div>

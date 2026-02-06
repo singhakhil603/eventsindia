@@ -49,11 +49,11 @@ export const generateICalContent = (event: {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//EventHub India//EN",
+    "PRODID:-//Togedr//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:${event.id}@eventhub.india`,
+    `UID:${event.id}@gettogedr.com`,
     `DTSTAMP:${formatDate(new Date())}`,
     `DTSTART:${formatDate(startDate)}`,
     `DTEND:${formatDate(endDate)}`,
@@ -85,7 +85,7 @@ export const downloadICalFile = (event: {
   const content = generateICalContent(event);
   const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
   const url = URL.createObjectURL(blob);
-  
+
   const link = document.createElement("a");
   link.href = url;
   link.download = `${event.title.replace(/[^a-zA-Z0-9]/g, "_")}.ics`;

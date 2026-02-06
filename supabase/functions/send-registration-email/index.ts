@@ -21,17 +21,17 @@ const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
 function isRateLimited(email: string): boolean {
   const now = Date.now();
   const emailLimit = rateLimitMap.get(email);
-  
+
   if (!emailLimit || now - emailLimit.windowStart > RATE_LIMIT_WINDOW_MS) {
     // New window
     rateLimitMap.set(email, { count: 1, windowStart: now });
     return false;
   }
-  
+
   if (emailLimit.count >= MAX_EMAILS_PER_USER) {
     return true;
   }
-  
+
   emailLimit.count++;
   return false;
 }
@@ -52,7 +52,7 @@ interface EmailRequest {
 function validateEmailRequest(data: any): data is EmailRequest {
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  
+
   return (
     typeof data.registrationId === 'string' && uuidRegex.test(data.registrationId) &&
     typeof data.eventId === 'string' && uuidRegex.test(data.eventId) &&
@@ -86,7 +86,7 @@ serve(async (req: Request): Promise<Response> => {
 
   try {
     const data = await req.json();
-    
+
     // Validate input
     if (!validateEmailRequest(data)) {
       return new Response(
@@ -106,7 +106,7 @@ serve(async (req: Request): Promise<Response> => {
       userEmail,
       userName,
     } = data;
-    
+
     // Build ticket URL
     const origin = req.headers.get("origin");
     const appUrl = origin && origin.startsWith("http")
@@ -133,7 +133,7 @@ serve(async (req: Request): Promise<Response> => {
     const safeUserName = escapeHtml(userName);
     const safeQrCode = escapeHtml(qrCode);
     const safeRegistrationId = escapeHtml(registrationId);
-    
+
     const emailHtml = `
       <!DOCTYPE html>
       <html>
@@ -224,7 +224,7 @@ serve(async (req: Request): Promise<Response> => {
                   <tr>
                     <td style="background-color: #f9fafb; padding: 24px 40px; text-align: center; border-top: 1px solid #e5e7eb;">
                       <p style="margin: 0 0 8px; color: #6b7280; font-size: 14px;">
-                        Thank you for registering with EventHub India
+                        Thank you for registering with Togedr
                       </p>
                       <p style="margin: 0; color: #9ca3af; font-size: 12px;">
                         If you have any questions, please contact the event organizer.

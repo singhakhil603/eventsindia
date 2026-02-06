@@ -1,16 +1,13 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Menu, X, Type } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { useState } from "react";
 const Header = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   return <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
       <div className="container flex h-16 items-center justify-between">
         <Link to="/" className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
-            <Type className="h-5 w-5 text-primary-foreground" />
-          </div>
-          
+          <img src="/togedr-logo.png" alt="Togedr" className="h-9 w-9 rounded-lg object-cover" />
           <span className="text-xl font-bold text-primary">Togedr</span>
         </Link>
 
