@@ -68,7 +68,7 @@ serve(async (req) => {
 
     // === INPUT VALIDATION ===
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    
+
     if (!ticketId || typeof ticketId !== 'string' || !uuidRegex.test(ticketId)) {
       return new Response(
         JSON.stringify({ error: 'Invalid request' }),
@@ -97,11 +97,21 @@ serve(async (req) => {
       );
     }
 
-    const keyId = Deno.env.get('RAZORPAY_TEST_KEY');
-    const keySecret = Deno.env.get('RAZORPAY_TEST_SECRET');
+    // Determine Razorpay mode and select appropriate credentials
+    const razorpayMode = Deno.env.get('RAZORPAY_MODE') || 'live';
+    const isTestMode = razorpayMode === 'test';
+
+    const keyId = isTestMode
+      ? Deno.env.get('RAZORPAY_TEST_KEY')
+      : Deno.env.get('RAZORPAY_KEY_ID');
+    const keySecret = isTestMode
+      ? Deno.env.get('RAZORPAY_TEST_SECRET')
+      : Deno.env.get('RAZORPAY_KEY_SECRET');
+
+    console.log(`[CREATE_ORDER] Using Razorpay ${isTestMode ? 'TEST' : 'LIVE'} mode`);
 
     if (!keyId || !keySecret) {
-      console.error('[CREATE_ORDER] Razorpay credentials not configured');
+      console.error(`[CREATE_ORDER] Razorpay ${isTestMode ? 'test' : 'live'} credentials not configured`);
       return new Response(
         JSON.stringify({ error: 'Service temporarily unavailable' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

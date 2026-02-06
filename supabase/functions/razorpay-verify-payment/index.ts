@@ -113,8 +113,13 @@ serve(async (req) => {
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
+    // Determine Razorpay mode and select appropriate credentials
+    const razorpayMode = Deno.env.get('RAZORPAY_MODE') || 'live';
+    const isTestMode = razorpayMode === 'test';
+    const keySecret = isTestMode
+      ? Deno.env.get('RAZORPAY_TEST_SECRET')
+      : Deno.env.get('RAZORPAY_KEY_SECRET');
 
-    const keySecret = Deno.env.get('RAZORPAY_TEST_SECRET');
     if (!keySecret) {
       console.error('[VERIFY_PAYMENT] Razorpay key secret not configured');
       return new Response(
@@ -236,24 +241,24 @@ serve(async (req) => {
     // Send confirmation email for all successful registrations
     const recipientEmail = registration?.guest_email || null;
     const recipientName = registration?.guest_name || null;
-    
+
     // For authenticated users, get their profile email
     let userEmail = recipientEmail;
     let userName = recipientName;
-    
+
     if (registration?.user_id && !userEmail) {
       const { data: profile } = await supabase
         .from('profiles')
         .select('email, name')
         .eq('id', registration.user_id)
         .maybeSingle();
-      
+
       if (profile) {
         userEmail = profile.email;
         userName = profile.name;
       }
     }
-    
+
     if (userEmail) {
       try {
         // Get full event details for email
@@ -265,21 +270,21 @@ serve(async (req) => {
 
         if (eventData) {
           const eventDate = new Date(eventData.start_date);
-          
+
           await supabase.functions.invoke('send-registration-email', {
             body: {
               registrationId: registration.id,
               eventId: eventData.id,
               eventTitle: eventData.title || 'Event',
-              eventDate: eventDate.toLocaleDateString('en-IN', { 
-                weekday: 'long', 
-                year: 'numeric', 
-                month: 'long', 
+              eventDate: eventDate.toLocaleDateString('en-IN', {
+                weekday: 'long',
+                year: 'numeric',
+                month: 'long',
                 day: 'numeric',
                 timeZone: 'Asia/Kolkata'
               }),
-              eventTime: eventDate.toLocaleTimeString('en-IN', { 
-                hour: '2-digit', 
+              eventTime: eventDate.toLocaleTimeString('en-IN', {
+                hour: '2-digit',
                 minute: '2-digit',
                 timeZone: 'Asia/Kolkata'
               }),
