@@ -54,10 +54,10 @@ const Footer = () => {
           <div className="space-y-4">
             <h4 className="font-semibold text-foreground">For Organizers</h4>
             <nav className="flex flex-col gap-2">
-              <Link to="/create-event" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              <a href="https://forms.gle/xMNz9DhktcEkxTEu7" target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Create Event
-              </Link>
-              <Link to="/dashboard" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              </a>
+              <Link to="/admin" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Host Dashboard
               </Link>
               <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
