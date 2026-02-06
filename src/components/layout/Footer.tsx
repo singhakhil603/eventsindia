@@ -60,12 +60,9 @@ const Footer = () => {
               <Link to="/admin" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Host Dashboard
               </Link>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
-                Pricing
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
-                Resources
-              </a>
+              <Link to="/host-agreement" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                Host Agreement
+              </Link>
             </nav>
           </div>
 
@@ -73,18 +70,18 @@ const Footer = () => {
           <div className="space-y-4">
             <h4 className="font-semibold text-foreground">Support</h4>
             <nav className="flex flex-col gap-2">
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
-                Help Center
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              <Link to="/contact" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Contact Us
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              </Link>
+              <Link to="/privacy-policy" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Privacy Policy
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              </Link>
+              <Link to="/terms-of-service" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Terms of Service
-              </a>
+              </Link>
+              <Link to="/refund-policy" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                Refund & Cancellation
+              </Link>
             </nav>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Mail className="h-4 w-4" />
