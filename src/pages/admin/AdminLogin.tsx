@@ -108,10 +108,9 @@ function HostLoginForm() {
         <div className="space-y-2">
           <Input
             type="email"
-            placeholder="Host Email"
+            placeholder="Host Email (Optional for legacy)"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            required
           />
           <Input
             type="password"

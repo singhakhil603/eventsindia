@@ -298,7 +298,7 @@ export default function AdminEventDetails() {
   const completedRegs = registrations.filter(r => r.payment_status === "completed");
   const checkedInCount = completedRegs.filter(r => r.checked_in).length;
   const attendanceRate = completedRegs.length > 0 ? Math.round((checkedInCount / completedRegs.length) * 100) : 0;
-  const totalRevenue = registrations.reduce((sum, r) => sum + Number(r.payment_amount || 0), 0);
+  const totalRevenue = completedRegs.reduce((sum, r) => sum + Number(r.payment_amount || 0), 0);
 
   return (
     <div className="min-h-screen bg-background">
@@ -454,7 +454,11 @@ export default function AdminEventDetails() {
                         <TableCell>₹{reg.ticket_price}</TableCell>
                         <TableCell>{format(new Date(reg.created_at), "PP")}</TableCell>
                         <TableCell>
-                          <Badge variant={reg.payment_status === "completed" ? "default" : "secondary"}>
+                          <Badge variant={
+                            reg.payment_status === "completed" ? "default" : 
+                            reg.payment_status === "failed" ? "destructive" : 
+                            "secondary"
+                          }>
                             {reg.payment_status}
                           </Badge>
                         </TableCell>

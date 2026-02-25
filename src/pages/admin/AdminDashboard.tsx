@@ -217,11 +217,13 @@ export default function AdminDashboard() {
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       const hashedPassword = hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
 
-      // Update password directly in the hosts table
-      const { error } = await supabase
-        .from("hosts")
-        .update({ password: hashedPassword })
-        .eq("id", selectedHostId);
+      // Update password using RPC to bypass RLS
+      const { data: rpcData, error } = await supabase.rpc("admin_update_host_password" as any, {
+        host_uuid: selectedHostId,
+        new_password: hashedPassword
+      });
+
+      if (error || !rpcData) throw error || new Error("Failed to update password");
 
       if (error) throw error;
 

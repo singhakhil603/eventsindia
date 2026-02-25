@@ -118,6 +118,7 @@ const EventDetails = () => {
   const isFree = event.tickets.every(t => t.ticket_type === "free" || t.price === 0);
   const lowestPrice = event.tickets.length > 0 ? Math.min(...event.tickets.map(t => t.price)) : 0;
   const totalAttendees = event.tickets.reduce((sum, t) => sum + t.sold_count, 0);
+  const isPastEvent = new Date(event.end_date || event.start_date) < new Date();
 
   return (
     <Layout>
@@ -326,11 +327,17 @@ const EventDetails = () => {
 
                 <Separator />
 
-                <Button size="lg" className="w-full" asChild>
-                  <Link to={`/events/${id}/register`}>
-                    {isFree ? "Register Now" : "Get Tickets"}
-                  </Link>
-                </Button>
+                {isPastEvent ? (
+                  <Button size="lg" className="w-full" disabled>
+                    Event Ended
+                  </Button>
+                ) : (
+                  <Button size="lg" className="w-full" asChild>
+                    <Link to={`/events/${id}/register`}>
+                      {isFree ? "Register Now" : "Get Tickets"}
+                    </Link>
+                  </Button>
+                )}
 
                 <p className="text-center text-xs text-muted-foreground">
                   Secure checkout powered by Razorpay
