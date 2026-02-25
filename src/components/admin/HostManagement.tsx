@@ -32,8 +32,7 @@ export default function HostManagement({
 }: HostManagementProps) {
   const [togglingHost, setTogglingHost] = useState<string | null>(null);
 
-  const handleToggleStatus = async (hostId: string, currentStatus: string | null, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleToggleStatus = async (hostId: string, currentStatus: string | null) => {
     setTogglingHost(hostId);
     const newStatus = currentStatus === "active" ? "inactive" : "active";
 
@@ -130,11 +129,12 @@ export default function HostManagement({
                   {togglingHost === host.id ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Switch
-                      checked={host.status === "active"}
-                      onCheckedChange={() => {}}
-                      onClick={(e) => handleToggleStatus(host.id, host.status, e)}
-                    />
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <Switch
+                        checked={host.status === "active"}
+                        onCheckedChange={() => handleToggleStatus(host.id, host.status)}
+                      />
+                    </div>
                   )}
                 </div>
               </div>

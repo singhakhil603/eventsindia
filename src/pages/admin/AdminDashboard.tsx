@@ -78,14 +78,13 @@ export default function AdminDashboard() {
   }, [isAdminAuthenticated, navigate, adminRole]);
 
   const fetchHosts = async () => {
-    // Fetch active hosts with joined profile data (for password dialog)
+    // Fetch all hosts with joined profile data (for password dialog)
     const { data: hostsData } = await supabase
       .from("hosts")
       .select(`
         id, profile_id, status,
         profiles!inner (name, email)
-      `)
-      .eq("status", "active");
+      `);
 
     setHosts((hostsData as HostProfile[]) || []);
   };
