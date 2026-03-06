@@ -11,10 +11,10 @@ import {
   Upload,
   Globe,
   Building,
-  Repeat,
   IndianRupee,
   Loader2,
   X,
+  Crop,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,11 +35,13 @@ import { useToast } from "@/hooks/use-toast";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { ImageCropper } from "@/components/admin/ImageCropper";
 
 type EventType = Database["public"]["Enums"]["event_type"];
 type LocationType = Database["public"]["Enums"]["location_type"];
-type EventStatus = Database["public"]["Enums"]["event_status"];
 type TicketType = Database["public"]["Enums"]["ticket_type"];
+
+const ADMIN_TOKEN_KEY = "admin_access_token";
 
 const steps = [
   { id: 1, title: "Basic Info", icon: Calendar },
@@ -60,7 +62,7 @@ interface FormErrors {
 }
 
 interface HostOption {
-  id: string; // hosts.id
+  id: string;
   profile_id: string;
   profiles: {
     name: string | null;
@@ -71,18 +73,19 @@ interface HostOption {
 export default function AdminCreateEvent() {
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [publishImmediately, setPublishImmediately] = useState(false);
+  // Events are always published by default
   const [errors, setErrors] = useState<FormErrors>({});
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string>("");
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
   const [hosts, setHosts] = useState<HostOption[]>([]);
+  const [showCropper, setShowCropper] = useState(false);
+  const [cropImageSrc, setCropImageSrc] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
   const { isAdminAuthenticated, adminRole, hostId: adminHostId } = useAdminAuth();
   const navigate = useNavigate();
 
-  // Form state
   const [formData, setFormData] = useState({
     title: "",
     description: "",
@@ -107,9 +110,7 @@ export default function AdminCreateEvent() {
       return;
     }
 
-    // If host, set hostId automatically
     if (adminRole === "host" && adminHostId) {
-      // For hosts, adminHostId is the profile.id. We need the hosts.id (host_ref)
       const fetchHostInfo = async () => {
         const { data } = await supabase
           .from("hosts")
@@ -120,19 +121,16 @@ export default function AdminCreateEvent() {
         if (data) {
           setFormData(prev => ({ ...prev, hostId: data.id }));
         } else {
-          // Fallback if no host entry found yet
           setFormData(prev => ({ ...prev, hostId: adminHostId }));
         }
       };
       fetchHostInfo();
     } else {
-      // Fetch hosts for admin to select
       fetchHosts();
     }
   }, [isAdminAuthenticated, navigate, adminRole, adminHostId]);
 
   const fetchHosts = async () => {
-    // Fetch hosts with joined profile data from hosts table
     const { data: hostsData } = await supabase
       .from("hosts")
       .select(`
@@ -172,10 +170,35 @@ export default function AdminCreateEvent() {
         return;
       }
 
-      setBannerFile(file);
+      // Open cropper dialog
       const previewUrl = URL.createObjectURL(file);
-      setBannerPreview(previewUrl);
+      setCropImageSrc(previewUrl);
+      setShowCropper(true);
     }
+  };
+
+  const handleCropComplete = (croppedBlob: Blob) => {
+    // Clean up old preview URL
+    if (bannerPreview) {
+      URL.revokeObjectURL(bannerPreview);
+    }
+    if (cropImageSrc) {
+      URL.revokeObjectURL(cropImageSrc);
+    }
+
+    // Create file from blob
+    const croppedFile = new File([croppedBlob], "banner.jpg", { type: "image/jpeg" });
+    setBannerFile(croppedFile);
+    
+    // Create preview URL
+    const previewUrl = URL.createObjectURL(croppedBlob);
+    setBannerPreview(previewUrl);
+    setCropImageSrc("");
+
+    toast({
+      title: "Image cropped",
+      description: "Your banner image has been cropped successfully.",
+    });
   };
 
   const removeBanner = () => {
@@ -189,25 +212,43 @@ export default function AdminCreateEvent() {
     }
   };
 
+  const openCropperForEdit = () => {
+    if (bannerPreview) {
+      setCropImageSrc(bannerPreview);
+      setShowCropper(true);
+    }
+  };
+
   const uploadBanner = async (): Promise<string | null> => {
     if (!bannerFile) return null;
 
     setIsUploadingBanner(true);
     try {
-      const fileExt = bannerFile.name.split(".").pop();
-      const fileName = `admin/${Date.now()}.${fileExt}`;
+      const adminToken = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+      if (!adminToken) {
+        throw new Error("Not authenticated");
+      }
 
-      const { error: uploadError } = await supabase.storage
-        .from("event-banners")
-        .upload(fileName, bannerFile);
+      const uploadFormData = new FormData();
+      uploadFormData.append("file", bannerFile);
 
-      if (uploadError) throw uploadError;
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/upload-banner`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: uploadFormData,
+        }
+      );
 
-      const { data: { publicUrl } } = supabase.storage
-        .from("event-banners")
-        .getPublicUrl(fileName);
+      const result = await response.json();
+      if (!result.success) {
+        throw new Error(result.error);
+      }
 
-      return publicUrl;
+      return result.url;
     } catch (error: any) {
       console.error("Error uploading banner:", error);
       toast({
@@ -304,51 +345,58 @@ export default function AdminCreateEvent() {
         ? new Date(`${formData.endDate}T${formData.endTime}`).toISOString()
         : null;
 
-      const { data: event, error: eventError } = await supabase
-        .from("events")
-        .insert({
-          title: formData.title.trim(),
-          description: formData.description.trim(),
-          category: formData.category,
-          event_type: formData.eventType,
-          location_type: formData.locationType,
-          location: formData.location.trim() || null,
-          meeting_link: formData.meetingLink.trim() || null,
-          start_date: startDateTime,
-          end_date: endDateTime,
-          host_id: (hosts.find(h => h.id === hostIdToUse) as any)?.profile_id || (adminRole === "host" ? adminHostId : null),
-          host_ref: hostIdToUse,
-          status: publishImmediately ? "published" as EventStatus : "draft" as EventStatus,
-          banner_url: bannerUrl,
-        })
-        .select()
-        .single();
-
-      if (eventError) throw eventError;
+      const adminToken = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+      if (!adminToken) {
+        throw new Error("Not authenticated");
+      }
 
       const ticketPrice = formData.ticketType === "paid" ? parseFloat(formData.ticketPrice) : 0;
       const ticketQuantity = formData.ticketQuantity ? parseInt(formData.ticketQuantity) : null;
 
-      const { error: ticketError } = await supabase
-        .from("tickets")
-        .insert({
-          event_id: event.id,
-          name: formData.ticketType === "free" ? "Free Admission" : "General Admission",
-          ticket_type: formData.ticketType,
-          price: ticketPrice,
-          quantity: ticketQuantity,
-          description: formData.ticketType === "free"
-            ? "Free entry to the event"
-            : `Paid ticket - ₹${ticketPrice}`,
-        });
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-event`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            event: {
+              title: formData.title.trim(),
+              description: formData.description.trim(),
+              category: formData.category,
+              event_type: formData.eventType,
+              location_type: formData.locationType,
+              location: formData.location.trim() || null,
+              meeting_link: formData.meetingLink.trim() || null,
+              start_date: startDateTime,
+              end_date: endDateTime,
+              host_ref: hostIdToUse,
+              status: "published",
+              banner_url: bannerUrl,
+            },
+            ticket: {
+              name: formData.ticketType === "free" ? "Free Admission" : "General Admission",
+              ticket_type: formData.ticketType,
+              price: ticketPrice,
+              quantity: ticketQuantity,
+              description: formData.ticketType === "free"
+                ? "Free entry to the event"
+                : `Paid ticket - ₹${ticketPrice}`,
+            },
+          }),
+        }
+      );
 
-      if (ticketError) throw ticketError;
+      const result = await response.json();
+      if (!result.success) {
+        throw new Error(result.error);
+      }
 
       toast({
         title: "Event Created!",
-        description: publishImmediately
-          ? "Your event has been published successfully."
-          : "Your event has been saved as a draft.",
+        description: "Your event has been published successfully.",
       });
 
       navigate("/admin/dashboard");
@@ -522,31 +570,6 @@ export default function AdminCreateEvent() {
                       <Calendar className="h-6 w-6 text-primary" />
                       <span className="text-sm font-medium">Single Event</span>
                     </Label>
-                    {/* Recurring and Subscription disabled for now */}
-                    {/* <Label
-                      htmlFor="recurring"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
-                        formData.eventType === "recurring"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
-                      }`}
-                    >
-                      <RadioGroupItem value="recurring" id="recurring" className="sr-only" />
-                      <Repeat className="h-6 w-6 text-primary" />
-                      <span className="text-sm font-medium">Recurring</span>
-                    </Label>
-                    <Label
-                      htmlFor="subscription"
-                      className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-4 transition-colors ${
-                        formData.eventType === "subscription"
-                          ? "border-primary bg-primary/5"
-                          : "border-border"
-                      }`}
-                    >
-                      <RadioGroupItem value="subscription" id="subscription" className="sr-only" />
-                      <IndianRupee className="h-6 w-6 text-primary" />
-                      <span className="text-sm font-medium">Subscription</span>
-                    </Label> */}
                   </RadioGroup>
                 </div>
               </div>
@@ -757,7 +780,7 @@ export default function AdminCreateEvent() {
                 <div className="space-y-2">
                   <Label>Event Banner</Label>
                   <p className="text-sm text-muted-foreground">
-                    Upload a banner image for your event (recommended: 1920x1080)
+                    Upload a banner image for your event (recommended: 16:9 aspect ratio)
                   </p>
 
                   {bannerPreview ? (
@@ -767,15 +790,26 @@ export default function AdminCreateEvent() {
                         alt="Banner preview"
                         className="h-48 w-full rounded-lg object-cover"
                       />
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="icon"
-                        className="absolute right-2 top-2"
-                        onClick={removeBanner}
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
+                      <div className="absolute right-2 top-2 flex gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="icon"
+                          onClick={openCropperForEdit}
+                          title="Edit crop"
+                        >
+                          <Crop className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="icon"
+                          onClick={removeBanner}
+                          title="Remove image"
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
                   ) : (
                     <div
@@ -801,16 +835,6 @@ export default function AdminCreateEvent() {
                   />
                 </div>
 
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="publish"
-                    checked={publishImmediately}
-                    onCheckedChange={(checked) => setPublishImmediately(checked === true)}
-                  />
-                  <Label htmlFor="publish" className="cursor-pointer">
-                    Publish event immediately
-                  </Label>
-                </div>
               </div>
             )}
 
@@ -849,6 +873,15 @@ export default function AdminCreateEvent() {
           </CardContent>
         </Card>
       </main>
+
+      {/* Image Cropper Dialog */}
+      <ImageCropper
+        open={showCropper}
+        onOpenChange={setShowCropper}
+        imageSrc={cropImageSrc}
+        onCropComplete={handleCropComplete}
+        aspectRatio={16 / 9}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Calendar, Facebook, Twitter, Instagram, Linkedin, Mail } from "lucide-react";
+import { Facebook, Twitter, Instagram, Linkedin, Mail } from "lucide-react";
 
 const Footer = () => {
   return (
@@ -9,11 +9,8 @@ const Footer = () => {
           {/* Brand */}
           <div className="space-y-4">
             <Link to="/" className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
-                <Calendar className="h-5 w-5 text-primary-foreground" />
-              </div>
-              <span className="text-xl font-bold text-foreground">EventHub</span>
-              <span className="text-xl font-bold text-primary">India</span>
+              <img src="/togedr-logo.png" alt="Togedr" className="h-9 w-9 rounded-lg object-cover" />
+              <span className="text-xl font-bold text-primary">Togedr</span>
             </Link>
             <p className="text-sm text-muted-foreground">
               India's leading event management platform. Discover, create, and manage unforgettable experiences.
@@ -57,18 +54,15 @@ const Footer = () => {
           <div className="space-y-4">
             <h4 className="font-semibold text-foreground">For Organizers</h4>
             <nav className="flex flex-col gap-2">
-              <Link to="/create-event" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              <a href="https://forms.gle/xMNz9DhktcEkxTEu7" target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Create Event
-              </Link>
-              <Link to="/dashboard" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              </a>
+              <Link to="/admin" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Host Dashboard
               </Link>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
-                Pricing
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
-                Resources
-              </a>
+              <Link to="/host-agreement" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                Host Agreement
+              </Link>
             </nav>
           </div>
 
@@ -76,29 +70,29 @@ const Footer = () => {
           <div className="space-y-4">
             <h4 className="font-semibold text-foreground">Support</h4>
             <nav className="flex flex-col gap-2">
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
-                Help Center
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              <Link to="/contact" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Contact Us
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              </Link>
+              <Link to="/privacy-policy" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Privacy Policy
-              </a>
-              <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+              </Link>
+              <Link to="/terms-of-service" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                 Terms of Service
-              </a>
+              </Link>
+              <Link to="/refund-policy" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                Refund & Cancellation
+              </Link>
             </nav>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Mail className="h-4 w-4" />
-              support@eventhubindia.com
+              support@gettogedr.com
             </div>
           </div>
         </div>
 
         <div className="mt-12 border-t border-border pt-8 text-center">
           <p className="text-sm text-muted-foreground">
-            © {new Date().getFullYear()} EventHub India. All rights reserved.
+            © {new Date().getFullYear()} Togedr. All rights reserved.
           </p>
         </div>
       </div>

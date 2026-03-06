@@ -21,17 +21,17 @@ const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
 function isRateLimited(email: string): boolean {
   const now = Date.now();
   const emailLimit = rateLimitMap.get(email);
-  
+
   if (!emailLimit || now - emailLimit.windowStart > RATE_LIMIT_WINDOW_MS) {
     // New window
     rateLimitMap.set(email, { count: 1, windowStart: now });
     return false;
   }
-  
+
   if (emailLimit.count >= MAX_EMAILS_PER_USER) {
     return true;
   }
-  
+
   emailLimit.count++;
   return false;
 }
@@ -52,7 +52,7 @@ interface EmailRequest {
 function validateEmailRequest(data: any): data is EmailRequest {
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  
+
   return (
     typeof data.registrationId === 'string' && uuidRegex.test(data.registrationId) &&
     typeof data.eventId === 'string' && uuidRegex.test(data.eventId) &&
@@ -86,7 +86,7 @@ serve(async (req: Request): Promise<Response> => {
 
   try {
     const data = await req.json();
-    
+
     // Validate input
     if (!validateEmailRequest(data)) {
       return new Response(
@@ -106,7 +106,7 @@ serve(async (req: Request): Promise<Response> => {
       userEmail,
       userName,
     } = data;
-    
+
     // Build ticket URL
     const origin = req.headers.get("origin");
     const appUrl = origin && origin.startsWith("http")
@@ -133,7 +133,7 @@ serve(async (req: Request): Promise<Response> => {
     const safeUserName = escapeHtml(userName);
     const safeQrCode = escapeHtml(qrCode);
     const safeRegistrationId = escapeHtml(registrationId);
-    
+
     const emailHtml = `
       <!DOCTYPE html>
       <html>
@@ -198,13 +198,19 @@ serve(async (req: Request): Promise<Response> => {
                           Your Entry Ticket
                         </p>
                         <p style="margin: 0 0 24px; color: #6b7280; font-size: 14px;">
-                          Click the button below to view your QR code ticket
+                          Show this QR code at the venue for check-in
                         </p>
-                        <a href="${ticketUrl}" style="display: inline-block; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: #ffffff; text-decoration: none; padding: 16px 32px; border-radius: 8px; font-weight: 600; font-size: 16px;">
-                          🎫 View Your Ticket
-                        </a>
+                        <div style="display: inline-block; background-color: #ffffff; padding: 16px; border: 2px dashed #f97316; border-radius: 12px;">
+                          <img 
+                            src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(safeQrCode)}&format=png&margin=10" 
+                            alt="QR Code for event check-in" 
+                            width="200" 
+                            height="200" 
+                            style="display: block;"
+                          />
+                        </div>
                         <p style="margin: 24px 0 0; color: #9ca3af; font-size: 12px;">
-                          Ticket Code: <span style="font-family: monospace;">${safeQrCode}</span>
+                          Ticket Code: <span style="font-family: monospace; background-color: #f3f4f6; padding: 4px 8px; border-radius: 4px;">${safeQrCode}</span>
                         </p>
                       </div>
                       
@@ -218,7 +224,7 @@ serve(async (req: Request): Promise<Response> => {
                   <tr>
                     <td style="background-color: #f9fafb; padding: 24px 40px; text-align: center; border-top: 1px solid #e5e7eb;">
                       <p style="margin: 0 0 8px; color: #6b7280; font-size: 14px;">
-                        Thank you for registering with EventHub India
+                        Thank you for registering with Togedr
                       </p>
                       <p style="margin: 0; color: #9ca3af; font-size: 12px;">
                         If you have any questions, please contact the event organizer.

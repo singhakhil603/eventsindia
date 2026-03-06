@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Calendar,
@@ -40,6 +40,7 @@ interface RegistrationData {
 
 const EventRegistration = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { toast } = useToast();
 
   const [selectedTicket, setSelectedTicket] = useState<string>("");
@@ -173,17 +174,12 @@ const EventRegistration = () => {
         }
 
         const ticketPrice = Number(selectedTicketData.price);
-        const { calculatePlatformFee } = await import("@/lib/platformFees");
-        const platformFee = calculatePlatformFee(ticketPrice);
-        const totalAmount = ticketPrice + platformFee;
 
         const { data, error } = await supabase.functions.invoke('razorpay-create-order', {
           body: {
             eventId: event.id,
             ticketId,
-            ticketPrice,
-            platformFee,
-            amount: totalAmount,
+            amount: ticketPrice,
             currency: 'INR',
             name: name.trim(),
             email: email.trim().toLowerCase(),
@@ -228,6 +224,15 @@ const EventRegistration = () => {
               toast({
                 title: "Payment successful!",
                 description: "Your ticket has been generated.",
+                action: (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate(`/ticket/${data.registrationId}`)}
+                  >
+                    View Ticket
+                  </Button>
+                ),
               });
             } catch (verifyErr: any) {
               console.error("Payment verification error:", verifyErr);

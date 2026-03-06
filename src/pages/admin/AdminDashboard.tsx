@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, LogOut, Calendar, Users, DollarSign, TrendingUp, Eye, KeyRound, UserPlus } from "lucide-react";
+import { Loader2, LogOut, Calendar, Users, DollarSign, TrendingUp, Eye, EyeOff, KeyRound, UserPlus, Home } from "lucide-react";
 import { format } from "date-fns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -59,9 +59,11 @@ export default function AdminDashboard() {
   const [hosts, setHosts] = useState<HostProfile[]>([]);
   const [allHosts, setAllHosts] = useState<AllHostsData[]>([]);
   const [selectedHostId, setSelectedHostId] = useState<string>("");
+  const [filterHostId, setFilterHostId] = useState<string | null>(null);
   const [newHostPassword, setNewHostPassword] = useState("");
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (!isAdminAuthenticated) {
@@ -76,14 +78,13 @@ export default function AdminDashboard() {
   }, [isAdminAuthenticated, navigate, adminRole]);
 
   const fetchHosts = async () => {
-    // Fetch active hosts with joined profile data (for password dialog)
+    // Fetch all hosts with joined profile data (for password dialog)
     const { data: hostsData } = await supabase
       .from("hosts")
       .select(`
         id, profile_id, status,
         profiles!inner (name, email)
-      `)
-      .eq("status", "active");
+      `);
 
     setHosts((hostsData as HostProfile[]) || []);
   };
@@ -153,30 +154,26 @@ export default function AdminDashboard() {
         });
       }
 
-      // Get registrations for each event
-      const { data: registrations } = await supabase
-        .from("registrations")
-        .select("event_id, checked_in, payment_status");
+      // Use RPC function to get aggregated stats (bypasses RLS)
+      const { data: statsData, error: statsError } = await supabase.rpc("get_event_stats");
 
-      // Get payments
-      const { data: payments } = await supabase
-        .from("payments")
-        .select("registration_id, amount, status");
+      if (statsError) {
+        console.error("Error fetching event stats:", statsError);
+      }
 
-      // Get registration IDs for payment mapping
-      const { data: regData } = await supabase
-        .from("registrations")
-        .select("id, event_id");
+      // Build a map of event stats
+      const statsMap = new Map<string, { total_registrations: number; checked_in_count: number; total_revenue: number }>();
+      statsData?.forEach((stat: any) => {
+        statsMap.set(stat.event_id, {
+          total_registrations: Number(stat.total_registrations) || 0,
+          checked_in_count: Number(stat.checked_in_count) || 0,
+          total_revenue: Number(stat.total_revenue) || 0,
+        });
+      });
 
       // Build stats per event
       const eventStats = eventsData?.map(event => {
-        const eventRegs = registrations?.filter(r => r.event_id === event.id && r.payment_status === "completed") || [];
-        const checkedIn = eventRegs.filter(r => r.checked_in).length;
-
-        // Calculate revenue - use payment status from payments table
-        const eventRegIds = regData?.filter(r => r.event_id === event.id).map(r => r.id) || [];
-        const eventPayments = payments?.filter(p => eventRegIds.includes(p.registration_id) && (p.status === "captured" || p.status === "created")) || [];
-        const revenue = eventPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const stats = statsMap.get(event.id) || { total_registrations: 0, checked_in_count: 0, total_revenue: 0 };
 
         // Resolve host name: prioritize host_ref match, then host_id match
         const hostName = (event.host_ref ? nameMap.get(event.host_ref) : null) ||
@@ -186,9 +183,9 @@ export default function AdminDashboard() {
         return {
           ...event,
           host_name: hostName,
-          total_registrations: eventRegs.length,
-          checked_in_count: checkedIn,
-          total_revenue: revenue,
+          total_registrations: stats.total_registrations,
+          checked_in_count: stats.checked_in_count,
+          total_revenue: stats.total_revenue,
         };
       }) || [];
 
@@ -220,11 +217,13 @@ export default function AdminDashboard() {
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       const hashedPassword = hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
 
-      // Update password directly in the hosts table
-      const { error } = await supabase
-        .from("hosts")
-        .update({ password: hashedPassword })
-        .eq("id", selectedHostId);
+      // Update password using RPC to bypass RLS
+      const { data: rpcData, error } = await supabase.rpc("admin_update_host_password" as any, {
+        host_uuid: selectedHostId,
+        new_password: hashedPassword
+      });
+
+      if (error || !rpcData) throw error || new Error("Failed to update password");
 
       if (error) throw error;
 
@@ -241,20 +240,26 @@ export default function AdminDashboard() {
   };
 
   const now = new Date();
-  const upcomingEvents = events.filter(e => new Date(e.start_date) > now);
-  const currentEvents = events.filter(e => {
+  
+  // Filter events by selected host
+  const filteredEvents = filterHostId 
+    ? events.filter(e => e.host_id === filterHostId || (e as any).host_ref === filterHostId)
+    : events;
+  
+  const upcomingEvents = filteredEvents.filter(e => new Date(e.start_date) > now);
+  const currentEvents = filteredEvents.filter(e => {
     const start = new Date(e.start_date);
     const end = e.end_date ? new Date(e.end_date) : start;
     return start <= now && end >= now;
   });
-  const pastEvents = events.filter(e => {
+  const pastEvents = filteredEvents.filter(e => {
     const end = e.end_date ? new Date(e.end_date) : new Date(e.start_date);
     return end < now;
   });
 
-  const totalRevenue = events.reduce((sum, e) => sum + e.total_revenue, 0);
-  const totalRegistrations = events.reduce((sum, e) => sum + e.total_registrations, 0);
-  const totalCheckedIn = events.reduce((sum, e) => sum + e.checked_in_count, 0);
+  const totalRevenue = filteredEvents.reduce((sum, e) => sum + e.total_revenue, 0);
+  const totalRegistrations = filteredEvents.reduce((sum, e) => sum + e.total_registrations, 0);
+  const totalCheckedIn = filteredEvents.reduce((sum, e) => sum + e.checked_in_count, 0);
 
   if (!isAdminAuthenticated) return null;
 
@@ -315,6 +320,12 @@ export default function AdminDashboard() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/">
+                <Home className="h-4 w-4 mr-2" />
+                Home
+              </Link>
+            </Button>
             <Button size="sm" asChild>
               <Link to="/admin/create-event">
                 <Calendar className="h-4 w-4 mr-2" />
@@ -362,13 +373,29 @@ export default function AdminDashboard() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="password">Password</Label>
-                      <Input
-                        id="password"
-                        type="text"
-                        placeholder="Enter password for this host"
-                        value={newHostPassword}
-                        onChange={(e) => setNewHostPassword(e.target.value)}
-                      />
+                      <div className="relative">
+                        <Input
+                          id="password"
+                          type={showPassword ? "text" : "password"}
+                          placeholder="Enter password for this host"
+                          value={newHostPassword}
+                          onChange={(e) => setNewHostPassword(e.target.value)}
+                          className="pr-10"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                          onClick={() => setShowPassword(!showPassword)}
+                        >
+                          {showPassword ? (
+                            <EyeOff className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <Eye className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </Button>
+                      </div>
                     </div>
                     <Button
                       onClick={handleSetHostPassword}
@@ -412,8 +439,8 @@ export default function AdminDashboard() {
                       <Calendar className="h-6 w-6 text-primary" />
                     </div>
                     <div>
-                      <p className="text-2xl font-bold">{events.length}</p>
-                      <p className="text-sm text-muted-foreground">Total Events</p>
+                      <p className="text-2xl font-bold">{filteredEvents.length}</p>
+                      <p className="text-sm text-muted-foreground">{filterHostId ? "Host Events" : "Total Events"}</p>
                     </div>
                   </div>
                 </CardContent>
@@ -466,7 +493,9 @@ export default function AdminDashboard() {
                 onHostsChange={() => {
                   fetchHosts();
                   fetchAllHosts();
-                }} 
+                }}
+                selectedHostId={filterHostId}
+                onSelectHost={setFilterHostId}
               />
             )}
 

@@ -120,45 +120,52 @@ export default function AdminEventDetails() {
 
       setTickets(ticketsData || []);
 
-      // Fetch registrations with user and ticket info
-      const { data: regsData } = await supabase
-        .from("registrations")
-        .select(`
-          id, created_at, checked_in, checked_in_at, payment_status, qr_code, user_id, ticket_id
-        `)
-        .eq("event_id", id)
-        .order("created_at", { ascending: false });
+      // Fetch registrations using RPC function (bypasses RLS)
+      const { data: regsData, error: regsError } = await supabase.rpc("get_event_registrations", {
+        event_uuid: id,
+      });
+
+      if (regsError) {
+        console.error("Error fetching registrations:", regsError);
+      }
 
       if (regsData && regsData.length > 0) {
-        // Get user profiles
-        const userIds = [...new Set(regsData.map(r => r.user_id))];
-        const { data: profiles } = await supabase
-          .from("profiles")
-          .select("id, name, email")
-          .in("id", userIds);
+        // Get user profiles for registrations that have user_id
+        const userIds = [...new Set(regsData.filter((r: any) => r.user_id).map((r: any) => r.user_id))];
+        let profileMap = new Map<string, { name: string | null; email: string | null }>();
+        
+        if (userIds.length > 0) {
+          const { data: profiles } = await supabase
+            .from("profiles")
+            .select("id, name, email")
+            .in("id", userIds);
 
-        const profileMap = new Map(profiles?.map(p => [p.id, { name: p.name, email: p.email }]) || []);
+          profileMap = new Map(profiles?.map(p => [p.id, { name: p.name, email: p.email }]) || []);
+        }
 
         // Get ticket info
-        const ticketIds = [...new Set(regsData.filter(r => r.ticket_id).map(r => r.ticket_id))];
-        const { data: ticketInfo } = await supabase
-          .from("tickets")
-          .select("id, name, price")
-          .in("id", ticketIds);
+        const ticketIds = [...new Set(regsData.filter((r: any) => r.ticket_id).map((r: any) => r.ticket_id))];
+        let ticketMap = new Map<string, { name: string; price: number }>();
+        
+        if (ticketIds.length > 0) {
+          const { data: ticketInfo } = await supabase
+            .from("tickets")
+            .select("id, name, price")
+            .in("id", ticketIds);
 
-        const ticketMap = new Map(ticketInfo?.map(t => [t.id, { name: t.name, price: t.price }]) || []);
+          ticketMap = new Map(ticketInfo?.map(t => [t.id, { name: t.name, price: t.price }]) || []);
+        }
 
-        // Get payments
-        const regIds = regsData.map(r => r.id);
-        const { data: payments } = await supabase
-          .from("payments")
-          .select("registration_id, amount, status")
-          .in("registration_id", regIds);
+        // Get payments using RPC function
+        const regIds = regsData.map((r: any) => r.id);
+        const { data: payments } = await supabase.rpc("get_registration_payments", {
+          registration_ids: regIds,
+        });
 
-        const paymentMap = new Map(payments?.map(p => [p.registration_id, { amount: p.amount, status: p.status }]) || []);
+        const paymentMap = new Map(payments?.map((p: any) => [p.registration_id, { amount: p.amount, status: p.status }]) || []);
 
-        const enrichedRegs: Registration[] = regsData.map(r => {
-          const profile = profileMap.get(r.user_id);
+        const enrichedRegs: Registration[] = regsData.map((r: any) => {
+          const profile = r.user_id ? profileMap.get(r.user_id) : null;
           const ticket = r.ticket_id ? ticketMap.get(r.ticket_id) : null;
           const payment = paymentMap.get(r.id);
 
@@ -170,8 +177,8 @@ export default function AdminEventDetails() {
             payment_status: r.payment_status,
             qr_code: r.qr_code,
             user_id: r.user_id,
-            user_name: profile?.name || null,
-            user_email: profile?.email || null,
+            user_name: profile?.name || r.guest_name || null,
+            user_email: profile?.email || r.guest_email || null,
             ticket_name: ticket?.name || "N/A",
             ticket_price: ticket?.price || 0,
             payment_amount: payment?.amount || null,
@@ -190,26 +197,32 @@ export default function AdminEventDetails() {
   const handleManualCheckIn = async (registrationId: string, currentStatus: boolean) => {
     setCheckingIn(registrationId);
     try {
-      const { error } = await supabase
-        .from("registrations")
-        .update({
-          checked_in: !currentStatus,
-          checked_in_at: !currentStatus ? new Date().toISOString() : null,
-        })
-        .eq("id", registrationId);
+      const newCheckedIn = !currentStatus;
+      const checkinTime = newCheckedIn ? new Date().toISOString() : null;
+
+      // Use RPC function to bypass RLS
+      const { data, error } = await supabase.rpc("update_registration_checkin", {
+        registration_uuid: registrationId,
+        is_checked_in: newCheckedIn,
+        checkin_time: checkinTime,
+      });
 
       if (error) throw error;
+
+      if (!data) {
+        throw new Error("Registration not found");
+      }
 
       // Update local state
       setRegistrations(prev =>
         prev.map(r =>
           r.id === registrationId
-            ? { ...r, checked_in: !currentStatus, checked_in_at: !currentStatus ? new Date().toISOString() : null }
+            ? { ...r, checked_in: newCheckedIn, checked_in_at: checkinTime }
             : r
         )
       );
 
-      toast.success(!currentStatus ? "Checked in successfully" : "Check-in reverted");
+      toast.success(newCheckedIn ? "Checked in successfully" : "Check-in reverted");
     } catch (error) {
       console.error("Error updating check-in:", error);
       toast.error("Failed to update check-in status");
@@ -285,7 +298,7 @@ export default function AdminEventDetails() {
   const completedRegs = registrations.filter(r => r.payment_status === "completed");
   const checkedInCount = completedRegs.filter(r => r.checked_in).length;
   const attendanceRate = completedRegs.length > 0 ? Math.round((checkedInCount / completedRegs.length) * 100) : 0;
-  const totalRevenue = registrations.reduce((sum, r) => sum + Number(r.payment_amount || 0), 0);
+  const totalRevenue = completedRegs.reduce((sum, r) => sum + Number(r.payment_amount || 0), 0);
 
   return (
     <div className="min-h-screen bg-background">
@@ -441,7 +454,11 @@ export default function AdminEventDetails() {
                         <TableCell>₹{reg.ticket_price}</TableCell>
                         <TableCell>{format(new Date(reg.created_at), "PP")}</TableCell>
                         <TableCell>
-                          <Badge variant={reg.payment_status === "completed" ? "default" : "secondary"}>
+                          <Badge variant={
+                            reg.payment_status === "completed" ? "default" : 
+                            reg.payment_status === "failed" ? "destructive" : 
+                            "secondary"
+                          }>
                             {reg.payment_status}
                           </Badge>
                         </TableCell>
@@ -471,9 +488,6 @@ export default function AdminEventDetails() {
                                   {reg.checked_in ? "Undo" : "Check In"}
                                 </>
                               )}
-                            </Button>
-                            <Button variant="ghost" size="sm" asChild>
-                              <Link to={`/admin/users/${reg.user_id}`}>View</Link>
                             </Button>
                           </div>
                         </TableCell>

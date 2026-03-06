@@ -1,20 +1,14 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Calendar, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { useState } from "react";
-
 const Header = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-
-  return (
-    <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
+  return <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
       <div className="container flex h-16 items-center justify-between">
         <Link to="/" className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
-            <Calendar className="h-5 w-5 text-primary-foreground" />
-          </div>
-          <span className="text-xl font-bold text-foreground">EventHub</span>
-          <span className="hidden text-xl font-bold text-primary sm:inline">India</span>
+          <img src="/togedr-logo.png" alt="Togedr" className="h-9 w-9 rounded-lg object-cover" />
+          <span className="text-xl font-bold text-primary">Togedr</span>
         </Link>
 
         {/* Desktop Navigation */}
@@ -22,7 +16,7 @@ const Header = () => {
           <Link to="/events" className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
             Browse Events
           </Link>
-        </nav> */}
+         </nav> */}
 
         {/* Desktop Actions */}
         <div className="hidden items-center gap-3 md:flex">
@@ -38,27 +32,23 @@ const Header = () => {
       </div>
 
       {/* Mobile Menu */}
-      {isMenuOpen && (
-        <div className="border-t border-border bg-card md:hidden">
+      {isMenuOpen && <div className="border-t border-border bg-card md:hidden">
           <nav className="container flex flex-col gap-4 py-4">
             {/* <Link
               to="/events"
               className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
               onClick={() => setIsMenuOpen(false)}
-            >
+             >
               Browse Events
-            </Link>
-            <hr className="border-border" /> */}
+             </Link>
+             <hr className="border-border" /> */}
             <Button size="sm" asChild>
               <Link to="/events" onClick={() => setIsMenuOpen(false)}>
                 Explore Events
               </Link>
             </Button>
           </nav>
-        </div>
-      )}
-    </header>
-  );
+        </div>}
+    </header>;
 };
-
 export default Header;

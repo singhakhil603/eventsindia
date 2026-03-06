@@ -15,6 +15,12 @@ import AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminEventDetails from "./pages/admin/AdminEventDetails";
 import AdminCreateEvent from "./pages/admin/AdminCreateEvent";
 import AdminCreateHost from "./pages/admin/AdminCreateHost";
+import TicketConfirmation from "./pages/TicketConfirmation";
+import PrivacyPolicy from "./pages/PrivacyPolicy";
+import TermsOfService from "./pages/TermsOfService";
+import RefundPolicy from "./pages/RefundPolicy";
+import HostAgreement from "./pages/HostAgreement";
+import ContactUs from "./pages/ContactUs";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -33,6 +39,13 @@ const App = () => (
             <Route path="/events/:id/register" element={<EventRegistration />} />
             <Route path="/hosts/:id" element={<HostProfile />} />
             <Route path="/scanner" element={<Scanner />} />
+            <Route path="/ticket/:registrationId" element={<TicketConfirmation />} />
+            {/* Policy Pages */}
+            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            <Route path="/terms-of-service" element={<TermsOfService />} />
+            <Route path="/refund-policy" element={<RefundPolicy />} />
+            <Route path="/host-agreement" element={<HostAgreement />} />
+            <Route path="/contact" element={<ContactUs />} />
             {/* Admin Routes */}
             <Route path="/admin" element={<AdminLogin />} />
             <Route path="/admin/dashboard" element={<AdminDashboard />} />
