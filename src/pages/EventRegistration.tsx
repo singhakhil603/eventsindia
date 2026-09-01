@@ -330,6 +330,14 @@ const EventRegistration = () => {
       });
     } catch (error: any) {
       console.error("Registration error:", error);
+      track("Registration Failed", {
+        event_id: event.id,
+        event_title: event.title,
+        ticket_id: ticketId,
+        ticket_name: selectedTicketData?.name,
+        is_free: isFreeEvent,
+        error: error.message || "Unknown error",
+      });
       toast({
         title: "Registration failed",
         description: error.message || "Something went wrong. Please try again.",
