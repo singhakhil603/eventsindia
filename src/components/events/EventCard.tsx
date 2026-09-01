@@ -3,6 +3,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, MapPin, Users, IndianRupee } from "lucide-react";
 import { format } from "date-fns";
+import { track } from "@/lib/mixpanel";
 
 const DEFAULT_BANNER = "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=800&q=80";
 
@@ -35,8 +36,19 @@ const EventCard = ({
   attendeeCount = 0,
   hostName,
 }: EventCardProps) => {
+  const handleClick = () => {
+    track("Event Card Clicked", {
+      event_id: id,
+      event_title: title,
+      category,
+      is_free: isFree,
+      price,
+      host_name: hostName,
+    });
+  };
+
   return (
-    <Link to={`/events/${id}`}>
+    <Link to={`/events/${id}`} onClick={handleClick}>
       <Card className="group h-full overflow-hidden transition-all duration-300 hover:shadow-lg hover:-translate-y-1">
         <div className="relative aspect-[16/10] overflow-hidden bg-muted">
           <img

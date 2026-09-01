@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, CheckCircle, XCircle, QrCode } from "lucide-react";
 import Layout from "@/components/layout/Layout";
 import QRScanner from "@/components/scanner/QRScanner";
+import { track } from "@/lib/mixpanel";
 
 const Scanner = () => {
   const [checkInResult, setCheckInResult] = useState<{ success: boolean; message: string; attendeeName?: string } | null>(null);
@@ -38,6 +39,11 @@ const Scanner = () => {
         attendeeName: data.attendeeName
       });
       setRecentCheckIns(prev => [{ name: data.attendeeName || "Guest", time: new Date() }, ...prev.slice(0, 9)]);
+      track("Attendee Checked In", {
+        attendee_name: data.attendeeName,
+        qr_code: qrCode,
+        scanner: "host_mobile",
+      });
       toast({
         title: "Check-in Successful",
         description: `Welcome, ${data.attendeeName}!`,
@@ -47,6 +53,11 @@ const Scanner = () => {
       setCheckInResult({
         success: false,
         message: message
+      });
+      track("Check-in Failed", {
+        qr_code: qrCode,
+        error: message,
+        scanner: "host_mobile",
       });
       toast({
         variant: "destructive",

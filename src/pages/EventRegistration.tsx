@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import Layout from "@/components/layout/Layout";
 import { useEvent } from "@/hooks/useEvents";
 import { supabase } from "@/integrations/supabase/client";
+import { track, identify, setPeople } from "@/lib/mixpanel";
 
 interface RegistrationData {
   id: string;
@@ -129,6 +130,25 @@ const EventRegistration = () => {
       return;
     }
 
+    const ticketId = selectedTicket || event.tickets[0]?.id || null;
+    const selectedTicketData = event.tickets.find(t => t.id === ticketId);
+
+    track("Registration Started", {
+      event_id: event.id,
+      event_title: event.title,
+      ticket_id: ticketId,
+      ticket_name: selectedTicketData?.name,
+      ticket_price: selectedTicketData?.price,
+      is_free: isFreeEvent,
+    });
+
+    identify(email.trim().toLowerCase());
+    setPeople({
+      $email: email.trim().toLowerCase(),
+      $name: name.trim(),
+      phone: phone.trim(),
+    });
+
     setIsLoading(true);
 
     try {
@@ -139,9 +159,6 @@ const EventRegistration = () => {
           throw new Error("Razorpay SDK failed to load. Are you online?");
         }
       }
-
-      const ticketId = selectedTicket || event.tickets[0]?.id || null;
-
 
       // Call edge function for free event registration
       if (isFreeEvent) {
@@ -166,14 +183,30 @@ const EventRegistration = () => {
           email: email.trim().toLowerCase(),
           phone: phone.trim(),
         });
+
+        track("Free Registration Completed", {
+          event_id: event.id,
+          event_title: event.title,
+          ticket_id: ticketId,
+          ticket_name: selectedTicketData?.name,
+          registration_id: data.registrationId,
+        });
       } else {
         // For paid events - create order and redirect to payment
-        const selectedTicketData = event.tickets.find(t => t.id === ticketId);
         if (!selectedTicketData) {
           throw new Error("Ticket not found");
         }
 
         const ticketPrice = Number(selectedTicketData.price);
+
+        track("Payment Initiated", {
+          event_id: event.id,
+          event_title: event.title,
+          ticket_id: ticketId,
+          ticket_name: selectedTicketData.name,
+          ticket_price: ticketPrice,
+          currency: "INR",
+        });
 
         const { data, error } = await supabase.functions.invoke('razorpay-create-order', {
           body: {
@@ -211,6 +244,17 @@ const EventRegistration = () => {
 
               if (verifyError) throw verifyError;
 
+              track("Payment Completed", {
+                event_id: event.id,
+                event_title: event.title,
+                ticket_id: ticketId,
+                ticket_name: selectedTicketData?.name,
+                ticket_price: selectedTicketData?.price,
+                registration_id: data.registrationId,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_order_id: response.razorpay_order_id,
+              });
+
               setRegistration({
                 id: data.registrationId,
                 qr_code: verifyData.qrCode,
@@ -236,6 +280,14 @@ const EventRegistration = () => {
               });
             } catch (verifyErr: any) {
               console.error("Payment verification error:", verifyErr);
+              track("Payment Failed", {
+                event_id: event.id,
+                event_title: event.title,
+                ticket_id: ticketId,
+                ticket_name: selectedTicketData?.name,
+                error: verifyErr.message || "Verification failed",
+                stage: "verification",
+              });
               toast({
                 title: "Payment verification failed",
                 description: "Please contact support with your payment details.",
@@ -245,6 +297,12 @@ const EventRegistration = () => {
           },
           modal: {
             ondismiss: () => {
+              track("Payment Cancelled", {
+                event_id: event.id,
+                event_title: event.title,
+                ticket_id: ticketId,
+                ticket_name: selectedTicketData?.name,
+              });
               toast({
                 title: "Payment cancelled",
                 description: "Your ticket has not been reserved.",
@@ -272,6 +330,14 @@ const EventRegistration = () => {
       });
     } catch (error: any) {
       console.error("Registration error:", error);
+      track("Registration Failed", {
+        event_id: event.id,
+        event_title: event.title,
+        ticket_id: ticketId,
+        ticket_name: selectedTicketData?.name,
+        is_free: isFreeEvent,
+        error: error.message || "Unknown error",
+      });
       toast({
         title: "Registration failed",
         description: error.message || "Something went wrong. Please try again.",

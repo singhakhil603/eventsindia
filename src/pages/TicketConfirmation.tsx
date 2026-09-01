@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import Layout from "@/components/layout/Layout";
 import { supabase } from "@/integrations/supabase/client";
+import { track } from "@/lib/mixpanel";
 
 interface TicketDetails {
   id: string;
@@ -111,6 +112,15 @@ const TicketConfirmation = () => {
           checked_in: registration.checked_in,
           event,
           ticket: ticketData,
+        });
+
+        track("Ticket Viewed", {
+          event_id: event.id,
+          event_title: event.title,
+          registration_id: registration.id,
+          ticket_name: ticketData?.name,
+          ticket_price: ticketData?.price,
+          checked_in: registration.checked_in,
         });
       } catch (err: any) {
         console.error("Error fetching ticket:", err);
