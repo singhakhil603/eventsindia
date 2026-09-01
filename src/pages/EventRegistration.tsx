@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import Layout from "@/components/layout/Layout";
 import { useEvent } from "@/hooks/useEvents";
 import { supabase } from "@/integrations/supabase/client";
+import { track, identify, setPeople } from "@/lib/mixpanel";
 
 interface RegistrationData {
   id: string;
@@ -128,6 +129,25 @@ const EventRegistration = () => {
       });
       return;
     }
+
+    const ticketId = selectedTicket || event.tickets[0]?.id || null;
+    const selectedTicketData = event.tickets.find(t => t.id === ticketId);
+
+    track("Registration Started", {
+      event_id: event.id,
+      event_title: event.title,
+      ticket_id: ticketId,
+      ticket_name: selectedTicketData?.name,
+      ticket_price: selectedTicketData?.price,
+      is_free: isFreeEvent,
+    });
+
+    identify(email.trim().toLowerCase());
+    setPeople({
+      $email: email.trim().toLowerCase(),
+      $name: name.trim(),
+      phone: phone.trim(),
+    });
 
     setIsLoading(true);
 
