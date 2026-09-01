@@ -160,9 +160,6 @@ const EventRegistration = () => {
         }
       }
 
-      const ticketId = selectedTicket || event.tickets[0]?.id || null;
-
-
       // Call edge function for free event registration
       if (isFreeEvent) {
         const { data, error } = await supabase.functions.invoke('register-free-event', {
@@ -186,14 +183,30 @@ const EventRegistration = () => {
           email: email.trim().toLowerCase(),
           phone: phone.trim(),
         });
+
+        track("Free Registration Completed", {
+          event_id: event.id,
+          event_title: event.title,
+          ticket_id: ticketId,
+          ticket_name: selectedTicketData?.name,
+          registration_id: data.registrationId,
+        });
       } else {
         // For paid events - create order and redirect to payment
-        const selectedTicketData = event.tickets.find(t => t.id === ticketId);
         if (!selectedTicketData) {
           throw new Error("Ticket not found");
         }
 
         const ticketPrice = Number(selectedTicketData.price);
+
+        track("Payment Initiated", {
+          event_id: event.id,
+          event_title: event.title,
+          ticket_id: ticketId,
+          ticket_name: selectedTicketData.name,
+          ticket_price: ticketPrice,
+          currency: "INR",
+        });
 
         const { data, error } = await supabase.functions.invoke('razorpay-create-order', {
           body: {
