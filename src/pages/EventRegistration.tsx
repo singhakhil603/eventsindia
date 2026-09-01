@@ -244,6 +244,17 @@ const EventRegistration = () => {
 
               if (verifyError) throw verifyError;
 
+              track("Payment Completed", {
+                event_id: event.id,
+                event_title: event.title,
+                ticket_id: ticketId,
+                ticket_name: selectedTicketData?.name,
+                ticket_price: selectedTicketData?.price,
+                registration_id: data.registrationId,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_order_id: response.razorpay_order_id,
+              });
+
               setRegistration({
                 id: data.registrationId,
                 qr_code: verifyData.qrCode,
@@ -269,6 +280,14 @@ const EventRegistration = () => {
               });
             } catch (verifyErr: any) {
               console.error("Payment verification error:", verifyErr);
+              track("Payment Failed", {
+                event_id: event.id,
+                event_title: event.title,
+                ticket_id: ticketId,
+                ticket_name: selectedTicketData?.name,
+                error: verifyErr.message || "Verification failed",
+                stage: "verification",
+              });
               toast({
                 title: "Payment verification failed",
                 description: "Please contact support with your payment details.",
@@ -278,6 +297,12 @@ const EventRegistration = () => {
           },
           modal: {
             ondismiss: () => {
+              track("Payment Cancelled", {
+                event_id: event.id,
+                event_title: event.title,
+                ticket_id: ticketId,
+                ticket_name: selectedTicketData?.name,
+              });
               toast({
                 title: "Payment cancelled",
                 description: "Your ticket has not been reserved.",
